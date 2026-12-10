@@ -49,24 +49,24 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       ref.invalidate(currentUserProvider);
       ref.invalidate(myTripsProvider);
 
-      // Load preferences agad pagka-login
+      // Go to Home as soon as authentication succeeds. The Render free instance
+      // may take time to answer the preferences request after waking up.
+      final preferencesRepo = ref.read(profilePreferencesRepoProvider);
+      final preferencesNotifier = ref.read(userPreferencesProvider.notifier);
+      if (mounted) context.go(AppRoutes.home);
+
+      // Load preferences after navigation so this request cannot hold up login.
       try {
-        final prefs = await ref
-            .read(profilePreferencesRepoProvider)
-            .getPreferences();
+        final prefs = await preferencesRepo.getPreferences();
         if (prefs != null) {
-          ref
-              .read(userPreferencesProvider.notifier)
-              .setPreferences(
-                activityTags: List<String>.from(prefs['activity_tags'] ?? []),
-                dietary: List<String>.from(prefs['dietary_preferences'] ?? []),
-              );
+          preferencesNotifier.setPreferences(
+            activityTags: List<String>.from(prefs['activity_tags'] ?? []),
+            dietary: List<String>.from(prefs['dietary_preferences'] ?? []),
+          );
         }
       } catch (e) {
         debugPrint('Failed to load preferences: $e');
       }
-
-      if (mounted) context.go(AppRoutes.home);
     } on AuthException catch (e) {
       _toast(e.message);
     } on DioException catch (e) {
@@ -124,7 +124,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     super.dispose();
   }
 
-
   @override
   Widget build(BuildContext context) {
     final h = MediaQuery.sizeOf(context).height;
@@ -153,8 +152,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             child: Text(
                               'Welcome back!',
                               textAlign: TextAlign.center,
-                              style: AppText.ui(26, FontWeight.w900,
-                                  color: AppColors.navy),
+                              style: AppText.ui(
+                                26,
+                                FontWeight.w900,
+                                color: AppColors.navy,
+                              ),
                             ),
                           ),
                           const SizedBox(height: 6),
@@ -163,8 +165,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             child: Text(
                               'Your crew is waiting. Log in to jump back into your trips.',
                               textAlign: TextAlign.center,
-                              style: AppText.ui(14, FontWeight.w400,
-                                  color: AppColors.muted),
+                              style: AppText.ui(
+                                14,
+                                FontWeight.w400,
+                                color: AppColors.muted,
+                              ),
                             ),
                           ),
                           const SizedBox(height: 28),
@@ -198,12 +203,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               onTap: () =>
                                   context.push(AppRoutes.forgotPassword),
                               child: Padding(
-                                padding:
-                                    const EdgeInsets.only(top: 14, bottom: 24),
+                                padding: const EdgeInsets.only(
+                                  top: 14,
+                                  bottom: 24,
+                                ),
                                 child: Text(
                                   'Forgot Password?',
-                                  style: AppText.ui(13, FontWeight.w700,
-                                      color: AppColors.brandOrange),
+                                  style: AppText.ui(
+                                    13,
+                                    FontWeight.w700,
+                                    color: AppColors.brandOrange,
+                                  ),
                                 ),
                               ),
                             ),
@@ -224,19 +234,26 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               children: [
                                 Text(
                                   'New here? ',
-                                  style: AppText.ui(13, FontWeight.w500,
-                                      color: AppColors.muted),
+                                  style: AppText.ui(
+                                    13,
+                                    FontWeight.w500,
+                                    color: AppColors.muted,
+                                  ),
                                 ),
                                 GestureDetector(
                                   behavior: HitTestBehavior.opaque,
                                   onTap: () => context.push(AppRoutes.register),
                                   child: Padding(
-                                    padding:
-                                        const EdgeInsets.symmetric(vertical: 8),
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 8,
+                                    ),
                                     child: Text(
                                       'Create an account',
-                                      style: AppText.ui(13, FontWeight.w800,
-                                          color: AppColors.brandOrange),
+                                      style: AppText.ui(
+                                        13,
+                                        FontWeight.w800,
+                                        color: AppColors.brandOrange,
+                                      ),
                                     ),
                                   ),
                                 ),

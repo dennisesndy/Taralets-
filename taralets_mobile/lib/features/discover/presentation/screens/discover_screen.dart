@@ -103,7 +103,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
     );
 
     try {
-      final response = await http.get(url).timeout(const Duration(seconds: 45));
+      final response = await http.get(url).timeout(const Duration(seconds: 90));
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
@@ -419,14 +419,22 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen> {
                                   userLocationProvider.future,
                                 );
                                 if (!context.mounted) return;
-                                if (position != null && mounted) {
-                                  setState(() {
-                                    _userLocation = LatLng(
-                                      position.latitude,
-                                      position.longitude,
-                                    );
-                                  });
+                                if (position == null) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'Allow location access to use Nearby.',
+                                      ),
+                                    ),
+                                  );
+                                  return;
                                 }
+                                setState(() {
+                                  _userLocation = LatLng(
+                                    position.latitude,
+                                    position.longitude,
+                                  );
+                                });
                               }
                               setSheetState(() => near = next);
                             },

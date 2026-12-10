@@ -24,7 +24,7 @@ class Place {
   final bool petFriendly;
   final bool wheelchairAccessible;
   final bool goodForChildren;
-  
+
   final String openingHours;
   final String description;
   final String imageUrl;
@@ -63,26 +63,31 @@ class Place {
     if (json['activity_tags'] != null) {
       parsedTags = List<String>.from(json['activity_tags']);
     }
-    
-    String exactAddress = json['address'] != null && json['address'].toString().isNotEmpty 
-        ? json['address'] 
+
+    String exactAddress =
+        json['address'] != null && json['address'].toString().isNotEmpty
+        ? json['address']
         : (json['district'] ?? 'City of Manila');
 
     return Place(
       id: json['id'] ?? 0,
       clusterId: clusterId,
-      emoji: '📍', 
+      emoji: '📍',
       name: json['name'] ?? 'Unknown Place',
       sub: exactAddress,
       rating: (json['rating'] ?? 0.0).toDouble(),
       reviews: json['reviews'] ?? 0,
-      price: json['entrance_fee'] != null && json['entrance_fee'].toString().isNotEmpty ? json['entrance_fee'] : 'Free', 
+      price:
+          json['entrance_fee'] != null &&
+              json['entrance_fee'].toString().isNotEmpty
+          ? json['entrance_fee']
+          : 'Free',
       minCost: double.tryParse(json['min_cost']?.toString() ?? '') ?? 0,
       maxCost: double.tryParse(json['max_cost']?.toString() ?? '') ?? 0,
-      distanceLabel: 'Calculating...', 
+      distanceLabel: 'Calculating...',
       distanceKm: 0.0,
-      lat: (json['lat'] ?? 0.0).toDouble(), 
-      lng: (json['lng'] ?? 0.0).toDouble(), 
+      lat: (json['lat'] ?? 0.0).toDouble(),
+      lng: (json['lng'] ?? 0.0).toDouble(),
       category: json['category'] ?? 'General',
       // Sinasalo ang sub-categories at boolean filters
       subCategory1: json['sub_category_1'] ?? '',
@@ -91,11 +96,13 @@ class Place {
       petFriendly: json['pet_friendly'] == true,
       wheelchairAccessible: json['wheelchair_accessible'] == true,
       goodForChildren: json['good_for_children'] == true,
-      openingHours: json['open_time'] != null && json['close_time'] != null 
-          ? '${json['open_time']} - ${json['close_time']}' 
+      openingHours: json['open_time'] != null && json['close_time'] != null
+          ? '${json['open_time']} - ${json['close_time']}'
           : 'Not specified',
-      description: json['description'] != null && json['description'].toString().isNotEmpty 
-          ? json['description'] 
+      description:
+          json['description'] != null &&
+              json['description'].toString().isNotEmpty
+          ? json['description']
           : 'No description available for this location.',
       imageUrl: json['image_url'] ?? '',
       activityTags: parsedTags,
@@ -103,7 +110,8 @@ class Place {
   }
 
   bool get isOpen {
-    if (openingHours == 'Not specified' || !openingHours.contains('-')) return true;
+    if (openingHours == 'Not specified' || !openingHours.contains('-'))
+      return true;
     try {
       final parts = openingHours.split('-');
       final now = DateTime.now();
@@ -125,21 +133,31 @@ class Place {
 }
 
 final userLocationProvider = FutureProvider<Position?>((ref) async {
-  bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
-  if (!serviceEnabled) return null;
+  try {
+    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    if (!serviceEnabled) return null;
 
-  LocationPermission permission = await Geolocator.checkPermission();
-  if (permission == LocationPermission.denied) {
-    permission = await Geolocator.requestPermission();
-    if (permission == LocationPermission.denied) return null;
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+      if (permission == LocationPermission.denied) return null;
+    }
+
+    if (permission == LocationPermission.deniedForever) return null;
+
+    return await Geolocator.getCurrentPosition().timeout(
+      const Duration(seconds: 15),
+    );
+  } catch (_) {
+    return null;
   }
-
-  if (permission == LocationPermission.deniedForever) return null;
-
-  return await Geolocator.getCurrentPosition();
 });
 
-double? calculateDistanceKm(Position? userPos, double placeLat, double placeLng) {
+double? calculateDistanceKm(
+  Position? userPos,
+  double placeLat,
+  double placeLng,
+) {
   if (userPos == null) return null;
   final meters = Geolocator.distanceBetween(
     userPos.latitude,

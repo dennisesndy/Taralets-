@@ -37,20 +37,23 @@ class Place {
   factory Place.fromJson(Map<String, dynamic> json) {
     return Place(
       id: json['id'] ?? 0,
-      emoji: '📍', 
+      emoji: '📍',
       name: json['name'] ?? 'Unknown Place',
       sub: json['address'] ?? 'City of Manila',
       rating: (json['rating'] ?? 0.0).toDouble(),
       price: json['entrance_fee'] ?? 'Free', // Na-update para tumugma sa db
-      distanceLabel: 'Calculating...', 
+      distanceLabel: 'Calculating...',
       distanceKm: 0.0,
       lat: (json['latitude'] ?? 0.0).toDouble(), // Na-update para tumugma sa db
-      lng: (json['longitude'] ?? 0.0).toDouble(), // Na-update para tumugma sa db
+      lng: (json['longitude'] ?? 0.0)
+          .toDouble(), // Na-update para tumugma sa db
       category: json['category'] ?? 'General',
-      openingHours: json['open_time'] != null && json['close_time'] != null 
-          ? '${json['open_time']} - ${json['close_time']}' 
+      openingHours: json['open_time'] != null && json['close_time'] != null
+          ? '${json['open_time']} - ${json['close_time']}'
           : 'Not specified',
-      description: json['description'] ?? 'Isang magandang lugar na pwedeng pasyalan sa Manila.',
+      description:
+          json['description'] ??
+          'Isang magandang lugar na pwedeng pasyalan sa Manila.',
       imageUrl: json['image_url'] ?? '',
     );
   }
@@ -58,22 +61,32 @@ class Place {
 
 // PROVIDER PARA SA TOTOONG LOCATION
 final userLocationProvider = FutureProvider<Position?>((ref) async {
-  bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
-  if (!serviceEnabled) return null;
+  try {
+    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    if (!serviceEnabled) return null;
 
-  LocationPermission permission = await Geolocator.checkPermission();
-  if (permission == LocationPermission.denied) {
-    permission = await Geolocator.requestPermission();
-    if (permission == LocationPermission.denied) return null;
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+      if (permission == LocationPermission.denied) return null;
+    }
+
+    if (permission == LocationPermission.deniedForever) return null;
+
+    return await Geolocator.getCurrentPosition().timeout(
+      const Duration(seconds: 15),
+    );
+  } catch (_) {
+    return null;
   }
-
-  if (permission == LocationPermission.deniedForever) return null;
-
-  return await Geolocator.getCurrentPosition();
 });
 
 // HELPER PARA MAG-COMPUTE NG DISTANCE
-double? calculateDistanceKm(Position? userPos, double placeLat, double placeLng) {
+double? calculateDistanceKm(
+  Position? userPos,
+  double placeLat,
+  double placeLng,
+) {
   if (userPos == null) return null;
   final meters = Geolocator.distanceBetween(
     userPos.latitude,

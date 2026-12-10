@@ -33,9 +33,18 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           child: CircularProgressIndicator(color: AppColors.orange),
         ),
         error: (e, s) => Center(
-          child: Text(
-            "Couldn't load your account.",
-            style: AppText.ui(13, FontWeight.w400, color: AppColors.muted),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                "Couldn't load your account.",
+                style: AppText.ui(13, FontWeight.w400, color: AppColors.muted),
+              ),
+              TextButton(
+                onPressed: () => ref.invalidate(currentUserProvider),
+                child: const Text('Retry'),
+              ),
+            ],
           ),
         ),
         data: (u) => _content(

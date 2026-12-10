@@ -86,20 +86,31 @@ class _TripStartScreenState extends ConsumerState<TripStartScreen> {
 
   Future<void> _useCurrentLocation() async {
     setState(() => _locating = true);
-    final point = await ref
-        .read(routingRepositoryProvider)
-        .getCurrentLocation();
-    if (!mounted) return;
-    setState(() => _locating = false);
-    if (point == null || !_isInManila(point)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Choose a location within the City of Manila.'),
-        ),
-      );
-      return;
+    try {
+      final point = await ref
+          .read(routingRepositoryProvider)
+          .getCurrentLocation();
+      if (!mounted) return;
+      if (point == null || !_isInManila(point)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not get your location. Choose a Manila location.',
+            ),
+          ),
+        );
+        return;
+      }
+      _select('My Current Location', point.latitude, point.longitude);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not get your location.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _locating = false);
     }
-    _select('My Current Location', point.latitude, point.longitude);
   }
 
   bool _isInManila(LatLng point) =>

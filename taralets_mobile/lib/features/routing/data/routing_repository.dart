@@ -35,9 +35,9 @@ class RoutingRepository {
     );
 
     try {
-      final response = await http.get(url, headers: {
-        'User-Agent': 'TaraletsApp/1.0',
-      });
+      final response = await http
+          .get(url, headers: {'User-Agent': 'TaraletsApp/1.0'})
+          .timeout(const Duration(seconds: 20));
 
       if (response.statusCode == 200) {
         final List data = json.decode(response.body);
@@ -56,7 +56,10 @@ class RoutingRepository {
               };
             })
             // Double-check: salain para Manila coordinates lang talaga ang makalusot
-            .where((item) => _isWithinManila(item['lat'] as double, item['lng'] as double))
+            .where(
+              (item) =>
+                  _isWithinManila(item['lat'] as double, item['lng'] as double),
+            )
             .toList();
       }
     } catch (_) {}
@@ -77,11 +80,15 @@ class RoutingRepository {
 
     if (permission == LocationPermission.deniedForever) return null;
 
-    final position = await Geolocator.getCurrentPosition(
-      desiredAccuracy: LocationAccuracy.high,
-    );
+    try {
+      final position = await Geolocator.getCurrentPosition(
+        desiredAccuracy: LocationAccuracy.high,
+      ).timeout(const Duration(seconds: 15));
 
-    return LatLng(position.latitude, position.longitude);
+      return LatLng(position.latitude, position.longitude);
+    } catch (_) {
+      return null;
+    }
   }
 }
 
