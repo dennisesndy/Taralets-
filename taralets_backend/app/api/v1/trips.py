@@ -123,10 +123,12 @@ async def _latest_itinerary(db: AsyncSession, trip_id: str):
 def _parse_optional_time(value):
     if not value:
         return None
-    try:
-        return datetime.strptime(str(value), "%H:%M").time()
-    except ValueError:
-        return None
+    for pattern in ("%H:%M", "%I:%M %p", "%I:%M%p"):
+        try:
+            return datetime.strptime(str(value).strip(), pattern).time()
+        except ValueError:
+            continue
+    return None
 
 
 async def _itinerary_response(db: AsyncSession, itinerary: TripItinerary, current_user_id) -> dict:
@@ -353,6 +355,7 @@ async def add_itinerary_stop(
         raise HTTPException(status_code=404, detail="No itinerary has been generated for this trip")
     if itinerary.status == "finalized":
         raise HTTPException(status_code=409, detail="Reopen the itinerary before adding places")
+    trip = await db.get(Trip, trip_id)
 
     place = await db.get(Place, payload.place_id)
     if place is None:
@@ -383,6 +386,15 @@ async def add_itinerary_stop(
     end_minutes = (start_minutes + duration) % (24 * 60)
     from datetime import time as datetime_time
     end_time = datetime_time(end_minutes // 60, end_minutes % 60)
+    wrap_up = _parse_optional_time(trip.wrap_up if trip else None)
+    if wrap_up is not None and end_time > wrap_up:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"This place would end after the trip wrap-up time "
+                f"({wrap_up.strftime('%I:%M %p').lstrip('0')})."
+            ),
+        )
     item = {
         "sequence": len(stops) + 1,
         "day_number": day_number,
@@ -399,8 +411,14 @@ async def add_itinerary_stop(
         "area": getattr(place, "district", None) or "",
         "latitude": place.latitude,
         "longitude": place.longitude,
-        "start_time": start_time.strftime("%H:%M"),
-        "end_time": end_time.strftime("%H:%M"),
+        "start_time": (
+            f"{start_time.hour % 12 or 12}:{start_time.minute:02d} "
+            f"{'AM' if start_time.hour < 12 else 'PM'}"
+        ),
+        "end_time": (
+            f"{end_time.hour % 12 or 12}:{end_time.minute:02d} "
+            f"{'AM' if end_time.hour < 12 else 'PM'}"
+        ),
         "duration_minutes": duration,
         "travel_minutes": 0,
         "travel_cost": 0,
@@ -420,7 +438,7 @@ async def add_itinerary_stop(
     summary["total_stops"] = len(stops)
     summary["total_duration_minutes"] = int(summary.get("total_duration_minutes", 0) or 0) + duration
     summary["total_budget"] = int(summary.get("total_budget", 0) or 0) + item["budget"]
-    summary["end_time"] = end_time.strftime("%H:%M")
+    summary["end_time"] = item["end_time"]
     metadata["summary"] = summary
     itinerary.algorithm_metadata = metadata
 
@@ -1664,6 +1682,7 @@ async def get_itinerary_selections(
                 "good_for_children": place.good_for_children,
                 "min_cost": float(place.min_cost or 0),
                 "max_cost": float(place.max_cost or 0),
+                "entrance_fee": place.entrance_fee,
                 "rating": float(place.rating or 0),
                 "reviews": place.reviews,
                 "votes": votes_by_selection.get(selection.id, []),
@@ -1905,7 +1924,29 @@ async def generate_trip_itinerary(
         origin_lat=trip.latitude,
         origin_lon=trip.longitude,
         duration_days=getattr(trip, "duration_days", 1),
+        wrap_up_time=trip.wrap_up,
     )
+
+    summary = itinerary.get("summary") or {}
+    budget_limit = summary.get("budget_limit_per_person")
+    if summary.get("budget_over_limit"):
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "The selected places exceed the group's per-person budget. "
+                f"Estimated total: ₱{summary.get('total_estimated_cost', 0):,.0f}; "
+                f"budget limit: ₱{budget_limit:,.0f}. "
+                "Remove a place or choose a higher budget range, then generate again."
+            ),
+        )
+    if summary.get("wrap_up_exceeded"):
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"The selected places do not fit before the trip wrap-up time "
+                f"({summary.get('wrap_up_time')}). Remove a place or extend the trip time, then generate again."
+            ),
+        )
 
     members = []
 

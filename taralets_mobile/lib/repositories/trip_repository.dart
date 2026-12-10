@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:dio/dio.dart';
 
 import '../core/network/api_endpoints.dart';
+import '../core/utils/formatters.dart';
 import '../core/utils/geo_boundary.dart';
 import '../features/trip/data/models/member.dart';
 import '../features/trip/data/models/trip_models.dart';
@@ -187,7 +188,9 @@ class Trip {
       longDate: json['long_date']?.toString() ?? '',
       meetup: json['meetup']?.toString() ?? '',
       meetupFull: json['meetup_full']?.toString() ?? '',
-      arrivalTarget: json['arrival_target']?.toString() ?? '',
+      arrivalTarget: formatClockString(
+        json['arrival_target']?.toString() ?? '',
+      ),
       leaderId: json['leader_id']?.toString() ?? '',
       members: [
         if (json['members'] != null && json['members'] is List)
@@ -197,7 +200,10 @@ class Trip {
       description: json['description']?.toString() ?? '',
       date: parseDate(json['date']),
       durationDays: _parseInt(json['duration_days'], 1).clamp(1, 30),
-      wrapUp: json['wrap_up']?.toString() ?? '8:00 PM',
+      wrapUp: formatClockString(
+        json['wrap_up']?.toString() ?? '',
+        fallback: '8:00 PM',
+      ),
       latitude: _parseDouble(json['latitude'], 14.5896),
       longitude: _parseDouble(json['longitude'], 120.9753),
       spotsOpen: _parseInt(json['spots_open'], 0),
@@ -236,6 +242,11 @@ class TripCodeExpiredException extends TripException {
         'Room code expired',
         'This trip has ended or the code is no longer active. Ask the leader for a new one.',
       );
+}
+
+class NoItineraryException extends TripException {
+  const NoItineraryException()
+    : super('NO ITINERARY', 'No itinerary has been generated for this trip.');
 }
 
 class LeaderOnlyException extends TripException {
@@ -659,6 +670,9 @@ class ApiTripRepository implements TripRepository {
         'The itinerary response has an unexpected format.',
       );
     } on DioException catch (e) {
+      if (e.response?.statusCode == 404) {
+        throw const NoItineraryException();
+      }
       throw TripException(
         'ITINERARY FAILED',
         _handleError(e, 'Could not load the saved itinerary'),

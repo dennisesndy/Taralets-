@@ -46,6 +46,7 @@ class ItineraryStop {
     this.dietaryTags = const [],
     this.accessibilityTags = const [],
     this.groupScore = 0,
+    this.budgetKnown = true,
     this.notes,
     this.latitude,
     this.longitude,
@@ -70,6 +71,7 @@ class ItineraryStop {
   final List<String> dietaryTags;
   final List<String> accessibilityTags;
   final double groupScore;
+  final bool budgetKnown;
   final String? notes;
   final double? latitude;
   final double? longitude;
@@ -79,7 +81,11 @@ class ItineraryStop {
   String get startLabel => formatTimeOfDay(startTime);
   String get endLabel => formatTimeOfDay(endTime);
   String get timeRange => '$startLabel – $endLabel';
-  String get budgetLabel => budget == 0 ? 'Free' : '₱$budget';
+  String get budgetLabel => !budgetKnown
+      ? 'Cost not confirmed'
+      : budget == 0
+      ? 'Free'
+      : '₱$budget';
   String get groupScoreLabel => '${(groupScore * 100).round()}%';
 
   String get travelLabel {
@@ -131,6 +137,7 @@ class ItineraryPlan {
     required this.groupPreferences,
     this.tripId,
     this.itineraryId,
+    this.budgetExcludedStops = 0,
   });
 
   final String title;
@@ -142,6 +149,7 @@ class ItineraryPlan {
   final List<String> groupPreferences;
   final String? tripId;
   final String? itineraryId;
+  final int budgetExcludedStops;
 
   List<ItineraryStop> get stops => [for (final day in days) ...day.stops];
 
@@ -150,7 +158,9 @@ class ItineraryPlan {
       stops.fold(0, (sum, stop) => sum + stop.durationMinutes);
   int get totalTravelMinutes =>
       stops.fold(0, (sum, stop) => sum + stop.travelMinutes);
-  int get totalBudget => stops.fold(0, (sum, stop) => sum + stop.budget);
+  int get totalBudget =>
+      stops.fold(0, (sum, stop) => sum + stop.budget + stop.travelCost);
+  bool get budgetEstimateComplete => stops.every((stop) => stop.budgetKnown);
 
   int get spanMinutes {
     return days.fold(0, (sum, day) {
@@ -169,7 +179,11 @@ class ItineraryPlan {
   String get startLabel => stops.isEmpty ? '—' : stops.first.startLabel;
   String get endLabel => stops.isEmpty ? '—' : stops.last.endLabel;
   String get spanLabel => formatDuration(spanMinutes);
-  String get totalBudgetLabel => totalBudget == 0 ? 'Free' : '₱$totalBudget';
+  String get totalBudgetLabel => !budgetEstimateComplete
+      ? 'Estimate incomplete'
+      : totalBudget == 0
+      ? 'Free'
+      : '₱$totalBudget';
   String get totalTravelLabel => formatDuration(totalTravelMinutes);
   int get reviewedCount => members.where((member) => member.reviewed).length;
   bool get allReviewed => members.every((member) => member.reviewed);
@@ -184,6 +198,7 @@ class ItineraryPlan {
     List<String>? groupPreferences,
     String? tripId,
     String? itineraryId,
+    int? budgetExcludedStops,
   }) => ItineraryPlan(
     title: title ?? this.title,
     dateLabel: dateLabel ?? this.dateLabel,
@@ -194,5 +209,6 @@ class ItineraryPlan {
     groupPreferences: groupPreferences ?? this.groupPreferences,
     tripId: tripId ?? this.tripId,
     itineraryId: itineraryId ?? this.itineraryId,
+    budgetExcludedStops: budgetExcludedStops ?? this.budgetExcludedStops,
   );
 }

@@ -617,6 +617,17 @@ class _Header extends StatelessWidget {
                       ),
                   ],
                 ),
+                if (plan.budgetExcludedStops > 0) ...[
+                  const SizedBox(height: 9),
+                  Text(
+                    '${plan.budgetExcludedStops} selected place(s) were omitted because their cost was unknown or the itinerary would exceed the lowest member budget.',
+                    style: AppText.ui(
+                      11,
+                      FontWeight.w600,
+                      color: Colors.white.withValues(alpha: 0.72),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 Row(
                   children: [

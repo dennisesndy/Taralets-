@@ -2,6 +2,7 @@ from math import radians, sin, cos, sqrt, atan2
 from typing import Any
 from types import SimpleNamespace
 import math
+import re
 
 
 def safe_cost(value, default=0.0):
@@ -26,7 +27,10 @@ def safe_cost(value, default=0.0):
     try:
         return float(text)
     except (TypeError, ValueError):
-        return default
+        amounts = re.findall(r"\d[\d,]*(?:\.\d+)?", text)
+        if not amounts:
+            return default
+        return max(float(amount.replace(",", "")) for amount in amounts)
 
 
 def _get(place, key, default=None):
@@ -592,7 +596,7 @@ def calculate_member_score(
     max_cost = safe_cost(_get(place, "max_cost", 0))
     entrance_fee = safe_cost(_get(place, "entrance_fee", 0))
 
-    estimated_cost = max(min_cost, max_cost, entrance_fee)
+    estimated_cost = max(min_cost, max_cost) + entrance_fee
 
     if max_budget is None or max_budget <= 0:
         budget_score = 1.0
@@ -755,7 +759,7 @@ def aggregate_group_scores(
         )
 
         # Content/group consensus is dominant.
-        final_score = (
+        ranking_score = (
             0.65 * group["consensus"]
             + 0.15 * rating_score
             + 0.20 * spatial_score
@@ -809,10 +813,8 @@ def aggregate_group_scores(
             "rating": _get(place, "rating", 0) or 0,
             "reviews": reviews,
 
-            "match_score": round(
-                final_score,
-                4,
-            ),
+            "match_score": round(group["consensus"], 4),
+            "ranking_score": round(ranking_score, 4),
 
             "group_score": round(
                 group["consensus"],
@@ -856,7 +858,7 @@ def aggregate_group_scores(
         key=lambda item: (
             {"verified": 0, "unknown": 1, "does_not_meet": 2,
              "not_requested": 0}[item["accessibility_match_status"]],
-            -item["match_score"],
+            -item["ranking_score"],
         ),
     )
 

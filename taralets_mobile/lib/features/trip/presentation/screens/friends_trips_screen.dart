@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_text.dart';
+import '../../../../core/utils/formatters.dart';
 import '../../../../core/router/app_routes.dart';
 import '../../../../repositories/repository_providers.dart';
 import '../../../../repositories/trip_repository.dart';
@@ -313,7 +314,10 @@ class _SharedItineraryCard extends StatelessWidget {
           ),
           if (trip['arrival_target'] != null &&
               trip['arrival_target'].toString().isNotEmpty)
-            _InfoLine(label: 'Arrival time', value: trip['arrival_target'].toString()),
+            _InfoLine(
+              label: 'Arrival time',
+              value: formatClockString(trip['arrival_target'].toString()),
+            ),
           if (displayBudget != null && displayBudget.trim().isNotEmpty)
             _InfoLine(label: 'Creator budget', value: displayBudget),
           if (preferenceCategories.isNotEmpty ||

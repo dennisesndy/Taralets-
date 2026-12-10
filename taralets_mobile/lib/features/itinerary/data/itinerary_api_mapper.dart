@@ -12,11 +12,21 @@ ItineraryCandidate itineraryCandidateFromSelection(Map<String, dynamic> row) {
     _text(row['place_id'], _text(row['id'])),
   );
   final category = normalizeActivityCategory(_text(row['category'], 'Other'));
-  final budget = [
+  final placeCost = [
     _double(row['min_cost']),
     _double(row['max_cost']),
-    _double(row['entrance_fee']),
-  ].reduce((a, b) => a > b ? a : b).round();
+  ].reduce((a, b) => a > b ? a : b);
+  final feeText = _text(row['entrance_fee']).toLowerCase();
+  final feeNumbers = RegExp(r'[\d,]+(?:\.\d+)?')
+      .allMatches(feeText)
+      .map((match) => double.tryParse(match.group(0)!.replaceAll(',', '')) ?? 0)
+      .toList();
+  final entranceFee = feeText == 'free'
+      ? 0.0
+      : feeText.contains('not specified') || feeNumbers.isEmpty
+      ? 0.0
+      : feeNumbers.reduce((a, b) => a > b ? a : b);
+  final budget = (placeCost + entranceFee).round();
   final accessibility = <String>[
     if (row['wheelchair_accessible'] == true) 'Wheelchair accessible',
     if (row['pet_friendly'] == true) 'Pet friendly',
@@ -109,6 +119,7 @@ ItineraryPlan itineraryPlanFromApi(Map<String, dynamic> data) {
           endTime: end,
           durationMinutes: duration,
           budget: _int(stop['budget']),
+          budgetKnown: stop['budget_estimate_known'] != false,
           travelMinutes: _int(stop['travel_minutes']),
           travelCost: _int(stop['travel_cost']),
           area: _text(stop['area'], _text(stop['district'])),
@@ -136,6 +147,9 @@ ItineraryPlan itineraryPlanFromApi(Map<String, dynamic> data) {
     }
   }
   final durationDays = _int(data['duration_days'], 1).clamp(1, 30);
+  final summary = data['summary'] is Map
+      ? Map<String, dynamic>.from(data['summary'] as Map)
+      : const <String, dynamic>{};
   final totalDays =
       durationDays >
           (stopsByDay.keys.isEmpty
@@ -175,6 +189,7 @@ ItineraryPlan itineraryPlanFromApi(Map<String, dynamic> data) {
         .toList(),
     tripId: _text(data['trip_id']),
     itineraryId: _text(data['itinerary_id']),
+    budgetExcludedStops: _int(summary['budget_excluded_stops']),
   );
 }
 

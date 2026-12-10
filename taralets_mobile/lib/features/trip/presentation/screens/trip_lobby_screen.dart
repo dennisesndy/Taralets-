@@ -78,6 +78,8 @@ class _TripLobbyScreenState extends ConsumerState<TripLobbyScreen> {
   bool _toggling = false;
   bool _hasItinerary = false;
   bool _itineraryFinalized = false;
+  bool _itineraryCheckComplete = false;
+  bool _itineraryCheckFailed = false;
   bool _cancellingOrLeaving = false;
   bool _sharing = false;
   bool _requestLoading = false;
@@ -110,21 +112,38 @@ class _TripLobbyScreenState extends ConsumerState<TripLobbyScreen> {
       if (!mounted) return;
       final finalized =
           itinerary['status']?.toString().toLowerCase() == 'finalized';
-      if (!_hasItinerary || _itineraryFinalized != finalized) {
-        setState(() {
-          _hasItinerary = true;
-          _itineraryFinalized = finalized;
-        });
-      }
+      setState(() {
+        _hasItinerary = true;
+        _itineraryFinalized = finalized;
+        _itineraryCheckComplete = true;
+        _itineraryCheckFailed = false;
+      });
+    } on NoItineraryException {
+      if (!mounted) return;
+      setState(() {
+        _hasItinerary = false;
+        _itineraryFinalized = false;
+        _itineraryCheckComplete = true;
+        _itineraryCheckFailed = false;
+      });
     } on TripException {
-      // Keep the lobby usable if a background refresh is temporarily offline.
-      if (mounted && _hasItinerary) {
-        setState(() {
-          _hasItinerary = false;
-          _itineraryFinalized = false;
-        });
-      }
+      // Preserve the last known itinerary state. A temporary API failure
+      // must not make a saved itinerary look like it was never generated.
+      if (!mounted) return;
+      setState(() {
+        _itineraryCheckComplete = true;
+        _itineraryCheckFailed = !_hasItinerary;
+      });
     }
+  }
+
+  Future<void> _retryItineraryCheck() async {
+    if (!mounted) return;
+    setState(() {
+      _itineraryCheckComplete = false;
+      _itineraryCheckFailed = false;
+    });
+    await _refreshItineraryAvailability();
   }
 
   void _showSuccessOverlay() {
@@ -519,8 +538,20 @@ class _TripLobbyScreenState extends ConsumerState<TripLobbyScreen> {
                       const SizedBox(height: 12),
                     ],
 
-                    if (!_itineraryFinalized && _trip.sourceItineraryId == null) ...[
-                      if (_trip.everyoneReady)
+                    if (!_hasItinerary &&
+                        !_itineraryFinalized &&
+                        _trip.sourceItineraryId == null) ...[
+                      if (!_itineraryCheckComplete)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 12),
+                          child: Center(child: CircularProgressIndicator()),
+                        )
+                      else if (_itineraryCheckFailed)
+                        TaraletsButton.ghost(
+                          label: 'Retry itinerary check',
+                          onPressed: _retryItineraryCheck,
+                        )
+                      else if (_trip.everyoneReady)
                         TaraletsButton.orange(
                           label: 'Find Places',
                           onPressed: () {

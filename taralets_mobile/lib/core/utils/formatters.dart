@@ -80,6 +80,23 @@ TimeOfDay parseTimeOfDay(String timeString, {TimeOfDay? fallback}) {
   return fallback ?? const TimeOfDay(hour: 0, minute: 0);
 }
 
+/// Normalizes API clock values (24-hour or 12-hour) for display.
+String formatClockString(String value, {String fallback = ''}) {
+  final cleaned = value.trim();
+  if (cleaned.isEmpty) return fallback;
+  final match = RegExp(
+    r'^(\d{1,2}):(\d{2})(?:\s*([AP]M))?$',
+    caseSensitive: false,
+  ).firstMatch(cleaned);
+  if (match == null) return cleaned;
+  final hour = int.tryParse(match.group(1)!) ?? -1;
+  final minute = int.tryParse(match.group(2)!) ?? -1;
+  final suffix = match.group(3)?.toUpperCase();
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return cleaned;
+  if (suffix != null && hour > 12) return cleaned;
+  return formatTimeOfDay(TimeOfDay(hour: hour, minute: minute));
+}
+
 String formatMinutes(int minutes) {
   if (minutes < 60) return '${minutes}m';
   final hours = minutes ~/ 60;

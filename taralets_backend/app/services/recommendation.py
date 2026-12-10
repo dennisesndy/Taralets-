@@ -1,13 +1,7 @@
-from math import atan2, cos, radians, sin, sqrt
-
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.poi import Place
-
-from app.services.itinerary.cbf_scoring import (
-    filter_by_hard_constraints,
-)
 
 from app.services.itinerary.group_scoring import (
     aggregate_group_scores,
@@ -37,63 +31,6 @@ def rank_group_activities(group_profiles: list[dict]) -> list[str]:
         support,
         key=lambda activity: (-support[activity], first_seen[activity]),
     )
-
-
-def _distance_km(a: dict, b: dict) -> float | None:
-    try:
-        lat1, lon1 = float(a["latitude"]), float(a["longitude"])
-        lat2, lon2 = float(b["latitude"]), float(b["longitude"])
-    except (KeyError, TypeError, ValueError):
-        return None
-    d_lat, d_lon = radians(lat2 - lat1), radians(lon2 - lon1)
-    value = (
-        sin(d_lat / 2) ** 2
-        + cos(radians(lat1))
-        * cos(radians(lat2))
-        * sin(d_lon / 2) ** 2
-    )
-    return 6371 * 2 * atan2(sqrt(value), sqrt(max(0.0, 1 - value)))
-
-
-def _order_nearby_recommendations(
-    recommendations: list[dict],
-    activity_order: list[str],
-    origin_lat: float | None,
-    origin_lon: float | None,
-) -> list[dict]:
-    """Prioritize the group's top activity and keep nearby results clustered."""
-    remaining = list(recommendations)
-    ordered = []
-    try:
-        origin = {"latitude": float(origin_lat), "longitude": float(origin_lon)}
-    except (TypeError, ValueError):
-        origin = None
-    top_activity = activity_order[0] if activity_order else None
-    # Put the best match for the group's top activity first, then cluster the
-    # remaining suggestions by distance without imposing a places-per-day cap.
-    if top_activity:
-        top_candidates = [
-            place for place in remaining
-            if top_activity in (place.get("matched_activity_categories") or [])
-        ]
-        if top_candidates:
-            top = max(top_candidates, key=lambda place: place.get("match_score", 0))
-            remaining.remove(top)
-            ordered.append(top)
-            origin = top
-    while remaining:
-        if origin is None:
-            next_place = remaining[0]
-        else:
-            def distance_key(place):
-                distance = _distance_km(origin, place)
-                return distance if distance is not None else float("inf")
-
-            next_place = min(remaining, key=distance_key)
-        remaining.remove(next_place)
-        ordered.append(next_place)
-        origin = next_place
-    return ordered
 
 
 def filter_by_group_activities(places, group_profiles):
@@ -137,56 +74,10 @@ async def get_group_recommendations(
         return []
 
     # ---------------------------------------------------------
-    # 2. Determine group budget
+    # 2. Filter by selected group activities
     # ---------------------------------------------------------
 
-    budgets = []
-
-    for member in group_profiles:
-        budget = member.get("max_budget")
-
-        if budget is not None:
-            try:
-                budgets.append(float(budget))
-            except (TypeError, ValueError):
-                pass
-
-    group_budget = (
-        min(budgets)
-        if budgets
-        else None
-    )
-
-    # ---------------------------------------------------------
-    # 3. Apply basic hard constraints
-    # ---------------------------------------------------------
-
-    candidates = filter_by_hard_constraints(
-        all_places,
-        {
-            "budget_max": group_budget,
-        },
-    )
-
-    if not candidates:
-        candidates = list(all_places)
-
-    if not candidates:
-        return []
-
-    
-    # ---------------------------------------------------------
-    # 4. Filter by selected group activities
-    # ---------------------------------------------------------
-
-    matching_candidates = filter_by_group_activities(candidates, group_profiles)
-
-    # A budget-only result can contain places, yet none may match the group's
-    # preferred activity. In that case preserve the activity preference and
-    # relax budget rather than returning an empty recommendation list.
-    if not matching_candidates:
-        matching_candidates = filter_by_group_activities(all_places, group_profiles)
-    candidates = matching_candidates
+    candidates = filter_by_group_activities(all_places, group_profiles)
 
     if not candidates:
         return []
@@ -202,7 +93,7 @@ async def get_group_recommendations(
             if accessibility_match_status(place, group_profiles) != "does_not_meet"
         ]
     # ---------------------------------------------------------
-    # 5. Group consensus scoring
+    # 3. Group consensus scoring
     # ---------------------------------------------------------
 
     recommendations = aggregate_group_scores(
@@ -212,15 +103,5 @@ async def get_group_recommendations(
         origin_lon=origin_lon,
         max_radius=max_radius,
     )
-
-    activity_order = rank_group_activities(group_profiles)
-    cluster_window = min(len(recommendations), 300)
-    nearby_recommendations = _order_nearby_recommendations(
-        recommendations[:cluster_window],
-        activity_order,
-        origin_lat,
-        origin_lon,
-    )
-    recommendations = nearby_recommendations + recommendations[cluster_window:]
 
     return recommendations[offset : offset + limit]

@@ -88,9 +88,9 @@ class _GroupPrefsScreenState extends ConsumerState<GroupPrefsScreen> {
       'activities': activities,
       'dietary': dietary,
       'accessibility': accessibility,
-      'budgetAverage': budgets.isEmpty
+      'budgetCeiling': budgets.isEmpty
           ? null
-          : budgets.reduce((a, b) => a + b) / budgets.length,
+          : budgets.reduce((a, b) => a < b ? a : b),
       'budgetMemberCount': budgets.length,
     };
   }
@@ -586,7 +586,7 @@ class _GroupPrefsScreenState extends ConsumerState<GroupPrefsScreen> {
     final activities = summary['activities'] as Map<String, int>;
     final dietary = summary['dietary'] as Map<String, int>;
     final accessibility = summary['accessibility'] as Map<String, int>;
-    final budgetAverage = summary['budgetAverage'] as double?;
+    final budgetCeiling = summary['budgetCeiling'] as double?;
     final budgetMemberCount = summary['budgetMemberCount'] as int;
 
     final memberCount = _trip.members.length;
@@ -595,9 +595,9 @@ class _GroupPrefsScreenState extends ConsumerState<GroupPrefsScreen> {
     final topActivity = activities.isEmpty ? null : activities.entries.first;
     final activityCount = topActivity?.value ?? 0;
 
-    final budgetProgress = budgetAverage == null
+    final budgetProgress = budgetCeiling == null
         ? null
-        : (budgetAverage / 10000).clamp(0.0, 1.0).toDouble();
+        : (budgetCeiling / 10000).clamp(0.0, 1.0).toDouble();
 
     return Scaffold(
       backgroundColor: AppColors.bg,
@@ -757,12 +757,12 @@ class _GroupPrefsScreenState extends ConsumerState<GroupPrefsScreen> {
                                   const SizedBox(width: 12),
                                   Expanded(
                                     child: _metricCard(
-                                      label: 'Avg. Budget',
+                                      label: 'Lowest member budget',
                                       emoji: '💳',
-                                      value: budgetAverage == null
+                                      value: budgetCeiling == null
                                           ? 'Not set'
-                                          : _formatPeso(budgetAverage),
-                                      subtitle: budgetAverage == null
+                                          : _formatPeso(budgetCeiling),
+                                      subtitle: budgetCeiling == null
                                           ? 'No saved budgets'
                                           : '$budgetMemberCount of $memberCount members',
                                       progress: budgetProgress,

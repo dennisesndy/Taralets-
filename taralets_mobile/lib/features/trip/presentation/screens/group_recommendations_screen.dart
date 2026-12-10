@@ -334,20 +334,35 @@ class _Place {
       costLabel = 'Up to ${_peso(maxCost)}';
     }
     if (minCost == 0 && (maxCost == null || maxCost == 0))
-      costLabel = 'Free / Not specified';
+      costLabel = 'Cost not specified';
 
     final fee = _cleanText(raw['entrance_fee']);
-    final feeValue = num.tryParse(fee);
+    final normalizedFee = fee.toLowerCase();
+    final feeValues = RegExp(r'[\d,]+(?:\.\d+)?')
+        .allMatches(fee)
+        .map((match) => num.tryParse(match.group(0)!.replaceAll(',', '')))
+        .whereType<num>()
+        .toList();
+    final feeValue = normalizedFee == 'free'
+        ? 0
+        : normalizedFee.contains('not specified')
+        ? null
+        : feeValues.isEmpty
+        ? null
+        : feeValues.reduce((a, b) => a > b ? a : b);
     String? entrance;
     if (fee.isNotEmpty) {
-      entrance = feeValue == null
-          ? fee
-          : (feeValue == 0 ? 'Free entrance' : 'Entrance ${_peso(feeValue)}');
+      entrance = normalizedFee == 'free'
+          ? 'Free entrance'
+          : normalizedFee.contains('not specified')
+          ? 'Entrance fee not confirmed'
+          : 'Entrance: $fee';
     }
 
-    final baseCost = (minCost != null && minCost > 0)
-        ? minCost
-        : (maxCost ?? 0);
+    final baseCost = [
+      minCost ?? 0,
+      maxCost ?? 0,
+    ].reduce((a, b) => a > b ? a : b);
     final budget = (baseCost + (feeValue ?? 0)).round();
 
     final ratingVal = num.tryParse(_cleanText(raw['rating']));
@@ -403,7 +418,7 @@ class _Place {
       isNew: raw['is_new'] == true,
       searchText: searchText,
       budget: budget,
-      costLabel: costLabel ?? 'Free / Not specified',
+      costLabel: costLabel ?? 'Cost not specified',
       entranceLabel: entrance,
       rating: rating,
       reviews: reviews,
@@ -1498,7 +1513,7 @@ class _PlaceCardState extends State<_PlaceCard> {
                         const SizedBox(width: 4),
                         Expanded(
                           child: Text(
-                            p.costLabel ?? 'Free / Not specified',
+                            p.costLabel ?? 'Cost not specified',
                             style: AppText.ui(
                               13,
                               FontWeight.w500,

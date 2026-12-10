@@ -22,6 +22,7 @@ import '../../../profile/providers/preferences_provider.dart';
 // FIX: Idinagdag ang profile preferences repo para ma-save ang prefs ni leader
 import '../../../profile/data/profile_preferences_repository.dart';
 import '../../data/models/trip_models.dart';
+import '../../data/budget_ranges.dart';
 
 class CreateTripScreen extends ConsumerStatefulWidget {
   const CreateTripScreen({
@@ -132,7 +133,7 @@ class _CreateTripScreenState extends ConsumerState<CreateTripScreen> {
 
   late List<String> _cats;
   late List<String> _dietary;
-  final _budgetController = TextEditingController(text: '2500');
+  TripBudgetRange _budgetRange = tripBudgetRanges[2];
   final List<String> _accessibility = [];
 
   @override
@@ -160,7 +161,6 @@ class _CreateTripScreenState extends ConsumerState<CreateTripScreen> {
     _name.dispose();
     _desc.dispose();
     _username.dispose();
-    _budgetController.dispose();
     super.dispose();
   }
 
@@ -278,8 +278,7 @@ class _CreateTripScreenState extends ConsumerState<CreateTripScreen> {
     setState(() => _submitting = true);
 
     try {
-      final parsedBudget =
-          double.tryParse(_budgetController.text.replaceAll(',', '')) ?? 2500.0;
+      final parsedBudget = _budgetRange.maxBudget;
       final activityTagsToSave = _cats
           .map((tag) => matchActivityCategoryOption(tag, _activityOptions))
           .whereType<String>()
@@ -1003,13 +1002,24 @@ class _CreateTripScreenState extends ConsumerState<CreateTripScreen> {
       _SectionCard(
         emoji: '💰',
         title: 'Spending budget',
-        subtitle: 'Your preferred budget for this trip.',
-        child: TaraletsTextField(
-          label: 'Maximum Budget (₱)',
-          controller: _budgetController,
-          keyboardType: TextInputType.number,
-          hint: 'e.g. 2500',
-          icon: Icons.account_balance_wallet_outlined,
+        subtitle:
+            'Choose your total budget range per person. The range maximum is used as the cap.',
+        child: DropdownButtonFormField<TripBudgetRange>(
+          value: _budgetRange,
+          decoration: const InputDecoration(
+            labelText: 'Budget range per person',
+            prefixIcon: Icon(Icons.account_balance_wallet_outlined),
+            border: OutlineInputBorder(),
+          ),
+          items: tripBudgetRanges
+              .map(
+                (range) =>
+                    DropdownMenuItem(value: range, child: Text(range.label)),
+              )
+              .toList(),
+          onChanged: (range) {
+            if (range != null) setState(() => _budgetRange = range);
+          },
         ),
       ),
       const SizedBox(height: 16),
@@ -1056,13 +1066,12 @@ class _CreateTripScreenState extends ConsumerState<CreateTripScreen> {
       ('👥', 'Members', '${_members.length} people'),
     ];
 
-    final parsedBudget =
-        double.tryParse(_budgetController.text.replaceAll(',', '')) ?? 2500.0;
+    final parsedBudget = _budgetRange.maxBudget;
 
     final combinedPrefs = [
       ..._cats,
       ..._dietary,
-      '₱${parsedBudget.toInt()}',
+      _budgetRange.label,
       ..._accessibility,
     ];
 

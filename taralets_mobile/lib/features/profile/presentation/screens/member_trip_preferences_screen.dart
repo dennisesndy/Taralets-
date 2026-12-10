@@ -18,6 +18,7 @@ import '../../providers/preferences_provider.dart';
 import '../../data/profile_preferences_repository.dart';
 import '../../../../repositories/repository_providers.dart';
 import '../../../../repositories/trip_repository.dart';
+import '../../../trip/data/budget_ranges.dart';
 
 class MemberTripPreferencesScreen extends ConsumerStatefulWidget {
   final String? returnRoute;
@@ -97,8 +98,7 @@ class _MemberTripPreferenceScreenState
   final List<String> _selectedDietary = [];
   final List<String> _selectedAccessibility = [];
 
-  // FIX: Inalis ang double at pinalitan ng TextField Controller
-  final _budgetController = TextEditingController(text: '2500');
+  TripBudgetRange _budgetRange = tripBudgetRanges[2];
 
   bool _isLoading = false;
   bool _tagError = false;
@@ -112,7 +112,6 @@ class _MemberTripPreferenceScreenState
   @override
   void dispose() {
     _shake.dispose();
-    _budgetController.dispose();
     super.dispose();
   }
 
@@ -146,8 +145,7 @@ class _MemberTripPreferenceScreenState
         return;
       }
 
-      final parsedBudget =
-          double.tryParse(_budgetController.text.replaceAll(',', '')) ?? 2500.0;
+      final parsedBudget = _budgetRange.maxBudget;
 
       await ref
           .read(profilePreferencesRepoProvider)
@@ -505,14 +503,24 @@ class _MemberTripPreferenceScreenState
     return _SectionCard(
       emoji: '💰',
       title: 'Spending budget',
-      subtitle: 'How much are you willing to spend on this trip?',
-      // FIX: Pinalitan ang nakakalitong Slider sa uniform na TaraletsTextField
-      child: TaraletsTextField(
-        label: 'Maximum Budget (₱)',
-        controller: _budgetController,
-        keyboardType: TextInputType.number,
-        hint: 'e.g. 2500',
-        icon: Icons.account_balance_wallet_outlined,
+      subtitle:
+          'Choose your total budget range per person. The range maximum is used as the cap.',
+      child: DropdownButtonFormField<TripBudgetRange>(
+        value: _budgetRange,
+        decoration: const InputDecoration(
+          labelText: 'Budget range per person',
+          prefixIcon: Icon(Icons.account_balance_wallet_outlined),
+          border: OutlineInputBorder(),
+        ),
+        items: tripBudgetRanges
+            .map(
+              (range) =>
+                  DropdownMenuItem(value: range, child: Text(range.label)),
+            )
+            .toList(),
+        onChanged: (range) {
+          if (range != null) setState(() => _budgetRange = range);
+        },
       ),
     );
   }

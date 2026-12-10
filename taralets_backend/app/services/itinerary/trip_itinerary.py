@@ -73,7 +73,9 @@ def _parse_clock(value: Any) -> time | None:
 def _format_clock(value: time | None) -> str | None:
     if value is None:
         return None
-    return value.strftime("%H:%M")
+    hour = value.hour % 12 or 12
+    suffix = "AM" if value.hour < 12 else "PM"
+    return f"{hour}:{value.minute:02d} {suffix}"
 
 
 def _parse_days(value: Any) -> set[str]:
@@ -176,15 +178,59 @@ def _safe_cost(value: Any) -> float:
 
 
 def _place_budget(place: Any) -> int:
-    return int(
-        round(
-            max(
-                _safe_cost(_get(place, "min_cost", 0)),
-                _safe_cost(_get(place, "max_cost", 0)),
-                _safe_cost(_get(place, "entrance_fee", 0)),
-            )
-        )
+    place_cost = max(
+        _safe_cost(_get(place, "min_cost", 0)),
+        _safe_cost(_get(place, "max_cost", 0)),
     )
+    fee, fee_known = _entrance_fee_cost(_get(place, "entrance_fee"))
+    return int(round(place_cost + (fee if fee_known else 0)))
+
+
+def _entrance_fee_cost(value: Any) -> tuple[float, bool]:
+    if value is None:
+        return 0.0, False
+    if isinstance(value, (int, float)):
+        return float(value), True
+
+    text = str(value).strip().casefold()
+    if text == "free":
+        return 0.0, True
+    if not text or "not specified" in text or text in {"n/a", "na", "none", "-"}:
+        return 0.0, False
+
+    amounts = re.findall(r"\d[\d,]*(?:\.\d+)?", text.replace("₱", ""))
+    if not amounts:
+        return 0.0, False
+    parsed = [float(amount.replace(",", "")) for amount in amounts]
+    # Use the highest listed tier (for example, adult vs. student) as the
+    # conservative per-person entrance estimate.
+    return max(parsed), True
+
+
+def _place_budget_known(place: Any) -> bool:
+    min_cost = _get(place, "min_cost")
+    max_cost = _get(place, "max_cost")
+    has_place_estimate = (
+        min_cost is not None and _safe_cost(min_cost) > 0
+    ) or (
+        max_cost is not None and _safe_cost(max_cost) > 0
+    )
+    _, fee_known = _entrance_fee_cost(_get(place, "entrance_fee"))
+    return has_place_estimate and fee_known
+
+
+def _group_budget_ceiling(group_profiles: list[dict[str, Any]]) -> float | None:
+    budgets = []
+    for profile in group_profiles:
+        if not profile.get("has_preferences"):
+            continue
+        try:
+            budget = float(profile.get("max_budget"))
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(budget) and budget >= 0:
+            budgets.append(budget)
+    return min(budgets) if budgets else None
 
 
 def _estimate_duration_minutes(place: Any) -> int:
@@ -509,6 +555,7 @@ def build_trip_itinerary(
     origin_lat: float | None = None,
     origin_lon: float | None = None,
     duration_days: int = 1,
+    wrap_up_time: Any = None,
 ) -> dict[str, Any]:
     duration_days = max(1, min(int(duration_days or 1), 30))
     route = generate_group_acs_itinerary(
@@ -521,6 +568,7 @@ def build_trip_itinerary(
     )
 
     route_items = route.get("itinerary") or []
+    budget_limit = _group_budget_ceiling(group_profiles)
     daily_items = _balance_route_by_day(route_items, duration_days, start_location)
 
     days: list[dict[str, Any]] = []
@@ -536,6 +584,7 @@ def build_trip_itinerary(
     first_start: time | None = None
     last_end: time | None = None
     start_clock = _parse_clock(start_time) or time(9, 0)
+    wrap_up_clock = _parse_clock(wrap_up_time)
     meal_item_ids = {
         id(item)
         for item in route_items
@@ -587,10 +636,13 @@ def build_trip_itinerary(
             if first_start is None:
                 first_start = cursor
             last_end = end
+            budget = _place_budget(place)
+            budget_estimate_known = _place_budget_known(place)
+            if not budget_estimate_known:
+                warnings.append("Cost estimate is incomplete; stop omitted from budget total.")
             warning = " ".join(warnings) or None
             if warning:
                 all_warnings.append(warning)
-            budget = _place_budget(place)
             stop = {
                 "sequence": len(stops) + 1,
                 "day_number": day_index + 1,
@@ -617,6 +669,7 @@ def build_trip_itinerary(
                 "travel_cost": travel_cost,
                 "travel_distance_km": round(distance, 2),
                 "budget": budget,
+                "budget_estimate_known": budget_estimate_known,
                 "group_score": round(float(item.get("group_score", 0.0) or 0.0), 4),
                 "member_scores": _get(place, "member_scores", []) or [],
                 "open_time": _format_clock(open_clock),
@@ -635,11 +688,17 @@ def build_trip_itinerary(
             previous_place = place
             cursor = end
 
+        day_exceeds_wrap_up = bool(
+            wrap_up_clock
+            and day_stops
+            and (_parse_clock(day_stops[-1].get("end_time")) or time.min) > wrap_up_clock
+        )
         days.append({
             "day_number": day_index + 1,
             "date": day_date.isoformat() if day_date else None,
             "label": f"Day {day_index + 1}" + (f" · {day_date.strftime('%b %d')}" if day_date else ""),
             "stops": day_stops,
+            "wrap_up_exceeded": day_exceeds_wrap_up,
         })
 
     summary = {
@@ -648,6 +707,18 @@ def build_trip_itinerary(
         "total_travel_minutes": total_travel,
         "total_travel_cost": total_travel_cost,
         "total_budget": total_budget,
+        "total_estimated_cost": total_budget + total_travel_cost,
+        "budget_limit_per_person": budget_limit,
+        "budget_estimate_complete": all(
+            bool(stop.get("budget_estimate_known")) for stop in stops
+        ),
+        "budget_over_limit": (
+            budget_limit is not None
+            and all(bool(stop.get("budget_estimate_known")) for stop in stops)
+            and total_budget + total_travel_cost > budget_limit
+        ),
+        "wrap_up_time": _format_clock(wrap_up_clock),
+        "wrap_up_exceeded": any(day.get("wrap_up_exceeded") for day in days),
         "total_distance_km": round(total_distance, 2),
         "start_time": _format_clock(first_start),
         "end_time": _format_clock(last_end),
