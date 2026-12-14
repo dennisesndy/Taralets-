@@ -13,3 +13,4 @@ from app.models.trip_place_vote import TripPlaceVote  # noqa: F401
 from app.models.itinerary import TripItinerary  # noqa: F401
 from app.models.itinerary_stop import TripItineraryStop  # noqa: F401
 from app.models.trip_confirmation import TripConfirmation  # noqa: F401
+from app.models.trip_commute_state import TripCommuteState  # noqa: F401

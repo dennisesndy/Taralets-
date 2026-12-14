@@ -23,6 +23,7 @@ from app.models.trip_place_vote import TripPlaceVote
 from app.models.itinerary import TripItinerary
 from app.models.itinerary_stop import TripItineraryStop
 from app.models.trip_confirmation import TripConfirmation
+from app.models.trip_commute_state import TripCommuteState
 from app.schemas.profile import TripPreferenceSetupRequest
 from app.schemas.trip import (
     CreateTripRequest,
@@ -44,6 +45,168 @@ from app.services.trip_service import build_group_profiles
 from app.services.recommendation import get_group_recommendations
 
 router = APIRouter()
+
+
+async def _commute_state(db: AsyncSession, trip_id: str) -> TripCommuteState:
+    state = await db.scalar(
+        select(TripCommuteState).where(TripCommuteState.trip_id == trip_id)
+    )
+    if state is None:
+        state = TripCommuteState(id=trip_id, trip_id=trip_id)
+        db.add(state)
+        await db.flush()
+    return state
+
+
+def _group_commute_payload(state: TripCommuteState, member_id: str | None = None) -> dict:
+    return {
+        "destination": state.destination,
+        "routes": state.routes or [],
+        "recommendation_id": state.recommendation_id,
+        "votes": state.votes or {},
+        "my_vote": (state.votes or {}).get(member_id) if member_id else None,
+        "finalized_route_id": state.finalized_route_id,
+    }
+
+
+@router.get("/{trip_id}/commute/me")
+async def get_my_commute_plan(
+    trip_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    member = await _trip_member_for_user(db, trip_id, current_user.id)
+    state = await db.scalar(
+        select(TripCommuteState).where(TripCommuteState.trip_id == trip_id)
+    )
+    return {"plan": (state.member_plans or {}).get(member.id) if state else None}
+
+
+@router.put("/{trip_id}/commute/me")
+async def save_my_commute_plan(
+    trip_id: str,
+    payload: dict,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    member = await _trip_member_for_user(db, trip_id, current_user.id)
+    if len(str(payload)) > 32000:
+        raise HTTPException(status_code=413, detail="Commute plan is too large")
+    state = await _commute_state(db, trip_id)
+    plans = dict(state.member_plans or {})
+    plans[member.id] = payload
+    state.member_plans = plans
+    await db.commit()
+    return {"plan": payload}
+
+
+@router.get("/{trip_id}/commute/group")
+async def get_group_commute(
+    trip_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    member = await _trip_member_for_user(db, trip_id, current_user.id)
+    state = await db.scalar(
+        select(TripCommuteState).where(TripCommuteState.trip_id == trip_id)
+    )
+    return _group_commute_payload(state, member.id) if state else {
+        "destination": None, "routes": [], "recommendation_id": None,
+        "votes": {}, "finalized_route_id": None,
+    }
+
+
+@router.put("/{trip_id}/commute/group")
+async def save_group_commute(
+    trip_id: str,
+    payload: dict,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    member = await _trip_member_for_user(db, trip_id, current_user.id)
+    routes = payload.get("routes")
+    destination = payload.get("destination")
+    recommendation_id = payload.get("recommendation_id")
+    route_ids = {route.get("id") for route in routes or [] if isinstance(route, dict)}
+    if not isinstance(destination, dict) or not isinstance(routes, list) or not route_ids:
+        raise HTTPException(status_code=422, detail="A destination and route alternatives are required")
+    if len(routes) > 12 or len(str(payload)) > 64000:
+        raise HTTPException(status_code=413, detail="Group commute data is too large")
+    if recommendation_id not in route_ids:
+        raise HTTPException(status_code=422, detail="Recommended route must be an available alternative")
+    state = await _commute_state(db, trip_id)
+    changed = state.destination != destination or {r.get("id") for r in (state.routes or [])} != route_ids
+    state.destination = destination
+    state.routes = routes
+    state.recommendation_id = recommendation_id
+    if changed:
+        state.votes = {}
+        state.finalized_route_id = None
+    await db.commit()
+    return _group_commute_payload(state, member.id)
+
+
+@router.put("/{trip_id}/commute/group/vote")
+async def vote_group_commute(
+    trip_id: str,
+    payload: dict,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    member = await _trip_member_for_user(db, trip_id, current_user.id)
+    route_id = payload.get("route_id")
+    state = await _commute_state(db, trip_id)
+    available = {route.get("id") for route in state.routes or [] if isinstance(route, dict)}
+    if route_id not in available:
+        raise HTTPException(status_code=422, detail="Vote for an available commute route")
+    if state.finalized_route_id:
+        raise HTTPException(status_code=409, detail="The group commute has already been finalized")
+    votes = dict(state.votes or {})
+    votes[member.id] = route_id
+    state.votes = votes
+    await db.commit()
+    return _group_commute_payload(state, member.id)
+
+
+@router.post("/{trip_id}/commute/group/finalize")
+async def finalize_group_commute(
+    trip_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    member = await _trip_member_for_user(db, trip_id, current_user.id)
+    if not member.is_leader:
+        raise HTTPException(status_code=403, detail="Only the trip leader can finalize the group route")
+    state = await _commute_state(db, trip_id)
+    votes = list((state.votes or {}).values())
+    if not votes:
+        raise HTTPException(status_code=409, detail="At least one group member must vote before finalization")
+    member_count = await db.scalar(
+        select(func.count(TripMember.id)).where(TripMember.trip_id == trip_id)
+    ) or 0
+    if len(state.votes or {}) < member_count:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Waiting for {member_count - len(state.votes or {})} more member vote(s)",
+        )
+    counts = {route.get("id"): 0 for route in state.routes or [] if isinstance(route, dict)}
+    for route_id in votes:
+        if route_id in counts:
+            counts[route_id] += 1
+    highest = max(counts.values(), default=0)
+    if highest == 0:
+        raise HTTPException(status_code=409, detail="No valid votes are available")
+    # Resolve ties deterministically using the app recommendation when tied,
+    # otherwise keep the first route in the published alternatives.
+    winners = {route_id for route_id, count in counts.items() if count == highest}
+    if state.recommendation_id in winners:
+        state.finalized_route_id = state.recommendation_id
+    else:
+        state.finalized_route_id = next(
+            route.get("id") for route in state.routes if route.get("id") in winners
+        )
+    await db.commit()
+    return _group_commute_payload(state, member.id)
 
 
 async def _trip_member_for_user(db: AsyncSession, trip_id: str, user_id) -> TripMember:

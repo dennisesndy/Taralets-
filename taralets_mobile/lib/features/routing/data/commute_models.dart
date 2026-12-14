@@ -21,6 +21,20 @@ class CommutePlace {
   const CommutePlace({required this.name, required this.point});
   final String name;
   final LatLng point;
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'latitude': point.latitude,
+    'longitude': point.longitude,
+  };
+
+  factory CommutePlace.fromJson(Map<String, dynamic> json) => CommutePlace(
+    name: json['name']?.toString() ?? 'Selected location',
+    point: LatLng(
+      (json['latitude'] as num).toDouble(),
+      (json['longitude'] as num).toDouble(),
+    ),
+  );
 }
 
 class TransitLeg {
@@ -40,6 +54,24 @@ class TransitLeg {
   final double distanceKm;
   final int minutes;
   bool get isWalk => mode == 'Walk';
+
+  Map<String, dynamic> toJson() => {
+    'mode': mode,
+    'line': line,
+    'from': from,
+    'to': to,
+    'distanceKm': distanceKm,
+    'minutes': minutes,
+  };
+
+  factory TransitLeg.fromJson(Map<String, dynamic> json) => TransitLeg(
+    mode: json['mode']?.toString() ?? 'Walk',
+    line: json['line']?.toString() ?? '',
+    from: json['from']?.toString() ?? '',
+    to: json['to']?.toString() ?? '',
+    distanceKm: (json['distanceKm'] as num?)?.toDouble() ?? 0,
+    minutes: (json['minutes'] as num?)?.toInt() ?? 0,
+  );
 }
 
 class CommuteRoute {
@@ -58,6 +90,27 @@ class CommuteRoute {
   final double transitDistanceKm;
   final int totalMinutes;
   final int transfers;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'legs': legs.map((leg) => leg.toJson()).toList(),
+    'transitDistanceKm': transitDistanceKm,
+    'totalMinutes': totalMinutes,
+    'transfers': transfers,
+  };
+
+  factory CommuteRoute.fromJson(Map<String, dynamic> json) => CommuteRoute(
+    id: json['id']?.toString() ?? '',
+    name: json['name']?.toString() ?? 'Route',
+    legs: (json['legs'] as List? ?? const [])
+        .whereType<Map>()
+        .map((leg) => TransitLeg.fromJson(Map<String, dynamic>.from(leg)))
+        .toList(),
+    transitDistanceKm: (json['transitDistanceKm'] as num?)?.toDouble() ?? 0,
+    totalMinutes: (json['totalMinutes'] as num?)?.toInt() ?? 0,
+    transfers: (json['transfers'] as num?)?.toInt() ?? 0,
+  );
 }
 
 class FareEstimate {
@@ -87,7 +140,9 @@ class CommuteFareRules {
     var low = 0.0;
     var high = 0.0;
     for (final leg in route.legs.where((leg) => !leg.isWalk)) {
-      final rule = commuteFareReference[leg.mode] ?? commuteFareReference['Traditional jeepney']!;
+      final rule =
+          commuteFareReference[leg.mode] ??
+          commuteFareReference['Traditional jeepney']!;
       // Mock route geometry carries a bounded distance interval (±0.25 km).
       // The add-on fare formula is then applied to each segment separately.
       final dLow = math.max(0, leg.distanceKm - 0.25).toDouble();
@@ -98,10 +153,15 @@ class CommuteFareRules {
     return FareEstimate(low: low, high: high);
   }
 
-  static double _segmentFare(CommuteFareRule rule, double distance, bool discounted) =>
+  static double _segmentFare(
+    CommuteFareRule rule,
+    double distance,
+    bool discounted,
+  ) =>
       ((discounted ? rule.discountedBase : rule.regularBase) +
-      (discounted ? rule.discountedPerKm : rule.regularPerKm) *
-          math.max(0, (distance - rule.includedKm).ceil())).toDouble();
+              (discounted ? rule.discountedPerKm : rule.regularPerKm) *
+                  math.max(0, (distance - rule.includedKm).ceil()))
+          .toDouble();
 
   static double _roundQuarter(double value) => (value * 4).round() / 4;
 }
