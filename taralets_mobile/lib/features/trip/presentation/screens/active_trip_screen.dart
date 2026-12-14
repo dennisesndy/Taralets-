@@ -11,7 +11,6 @@ import '../../../../repositories/trip_repository.dart';
 import '../../../../shared/widgets/app_icons.dart';
 import '../../../../shared/widgets/avatar.dart';
 import '../../../../shared/widgets/back_button_tile.dart';
-import '../../../../shared/widgets/dashed_border_box.dart';
 import '../../../../shared/widgets/status_badge.dart';
 import '../../../../shared/widgets/taralets_button.dart';
 import '../../../../shared/widgets/ticket_card.dart'; // IDINAGDAG: TicketCard import
@@ -134,6 +133,31 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen> {
                       onPressed: () => context.push(
                         AppRoutes.itinerary,
                         extra: {'tripId': _trip.id},
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    TaraletsButton.orange(
+                      label: 'Plan my individual commute',
+                      onPressed: () => context.push(
+                        AppRoutes.commutePlanner,
+                        extra: {
+                          'meetup': _trip.meetup,
+                          'latitude': _trip.latitude,
+                          'longitude': _trip.longitude,
+                          'arrivalTarget': _trip.arrivalTarget,
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    TaraletsButton.navy(
+                      label: 'Plan shared group commute',
+                      onPressed: () => context.push(
+                        AppRoutes.groupCommutePlanner,
+                        extra: {
+                          'meetup': _trip.meetup,
+                          'latitude': _trip.latitude,
+                          'longitude': _trip.longitude,
+                        },
                       ),
                     ),
                     const SizedBox(height: 16),

@@ -29,4 +29,6 @@ class AppRoutes {
   static const String tripPreferences = '/trip-preferences';
   static const recommendations = '/group-recommendations';
   static const String selectedPlaces = '/selected-places';
+  static const String commutePlanner = '/commute-planner';
+  static const String groupCommutePlanner = '/group-commute-planner';
 }

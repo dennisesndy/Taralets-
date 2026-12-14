@@ -28,6 +28,8 @@ import '../../features/trip/presentation/screens/active_trip_screen.dart';
 import '../../features/trip/presentation/screens/edit_trip_screen.dart';
 import '../../features/trip/presentation/screens/trip_start_screen.dart';
 import '../../features/trip/presentation/screens/friends_trips_screen.dart';
+import '../../features/routing/presentation/screens/commute_planner_screen.dart';
+import '../../features/routing/presentation/screens/group_commute_planner_screen.dart';
 import '../../features/auth/presentation/screens/forgot_password_screen.dart';
 import '../../features/auth/presentation/screens/reset_password_screen.dart';
 import '../../repositories/trip_repository.dart';
@@ -316,6 +318,24 @@ final routerProvider = Provider<GoRouter>((ref) {
               : draft?.tripId;
           return SelectedPlacesScreen(draft: draft, tripId: tripId);
         },
+      ),
+      GoRoute(
+        path: AppRoutes.commutePlanner,
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => CommutePlannerScreen(
+          initialTrip: state.extra is Map<String, dynamic>
+              ? state.extra as Map<String, dynamic>
+              : null,
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.groupCommutePlanner,
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => GroupCommutePlannerScreen(
+          trip: state.extra is Map<String, dynamic>
+              ? state.extra as Map<String, dynamic>
+              : const {},
+        ),
       ),
     ],
   );

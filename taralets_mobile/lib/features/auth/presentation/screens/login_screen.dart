@@ -77,6 +77,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       } else {
         _toast(detail.isNotEmpty ? detail : 'Login failed. Please try again.');
       }
+    } catch (e) {
+      debugPrint('Login flow failed: $e');
+      _toast('Could not finish signing in. Please try again.');
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
