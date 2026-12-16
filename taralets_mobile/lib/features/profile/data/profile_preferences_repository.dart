@@ -125,4 +125,11 @@ class ProfilePreferencesRepository {
       rethrow;
     }
   }
+
+  Future<Map<String, dynamic>> getTripPreferences(String tripId) async {
+    final response = await _dio.get(
+      '${ApiEndpoints.apiPrefix}/trips/$tripId/member-preferences',
+    );
+    return Map<String, dynamic>.from(response.data as Map);
+  }
 }

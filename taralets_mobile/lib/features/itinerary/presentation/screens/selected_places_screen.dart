@@ -37,6 +37,7 @@ class _SelectedPlacesScreenState extends ConsumerState<SelectedPlacesScreen> {
   late final bool _ownsDraft;
   bool _generating = false;
   bool _savingVote = false;
+  String? _savingVoteCandidateId;
   bool _loadingVotes = false;
   Timer? _voteRefreshTimer;
   int _voteStateRevision = 0;
@@ -119,7 +120,10 @@ class _SelectedPlacesScreenState extends ConsumerState<SelectedPlacesScreen> {
         .where((value) => value.isNotEmpty)
         .toSet()
         .toList();
-    setState(() => _savingVote = true);
+    setState(() {
+      _savingVote = true;
+      _savingVoteCandidateId = id;
+    });
     try {
       final response = await ref
           .read(tripRepositoryProvider)
@@ -146,7 +150,12 @@ class _SelectedPlacesScreenState extends ConsumerState<SelectedPlacesScreen> {
       }
       await _loadGroupVotes();
     } finally {
-      if (mounted) setState(() => _savingVote = false);
+      if (mounted) {
+        setState(() {
+          _savingVote = false;
+          _savingVoteCandidateId = null;
+        });
+      }
     }
   }
 
@@ -332,6 +341,9 @@ class _SelectedPlacesScreenState extends ConsumerState<SelectedPlacesScreen> {
                         _SelectedPlaceCard(
                           candidate: candidate,
                           draft: _draft,
+                          savingVote: _savingVoteCandidateId == candidate.id,
+                          disableVote: _savingVote &&
+                              _savingVoteCandidateId != candidate.id,
                           onRemove: () {
                             HapticFeedback.selectionClick();
                             _removeCandidate(candidate.id);
@@ -506,12 +518,16 @@ class _SelectedPlaceCard extends StatelessWidget {
   const _SelectedPlaceCard({
     required this.candidate,
     required this.draft,
+    required this.savingVote,
+    required this.disableVote,
     required this.onRemove,
     required this.onVote,
   });
 
   final ItineraryCandidate candidate;
   final ItineraryDraftController draft;
+  final bool savingVote;
+  final bool disableVote;
   final VoidCallback onRemove;
   final VoidCallback onVote;
 
@@ -704,11 +720,25 @@ class _SelectedPlaceCard extends StatelessWidget {
                               : AppColors.amberText,
                         ),
                       ),
+                      if (draft.votesFor(candidate.id).isNotEmpty) ...[
+                        const SizedBox(height: 5),
+                        Text(
+                          'Voted by: ${draft.votesFor(candidate.id).join(', ')}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.ui(10, FontWeight.w600, color: AppColors.muted),
+                        ),
+                      ],
                     ],
                   ),
                 ),
                 const SizedBox(width: 10),
-                _VoteButton(voted: voted, onTap: onVote),
+                _VoteButton(
+                  voted: voted,
+                  loading: savingVote,
+                  disabled: disableVote,
+                  onTap: onVote,
+                ),
               ],
             ),
           ],
@@ -797,16 +827,23 @@ class _MiniTag extends StatelessWidget {
 }
 
 class _VoteButton extends StatelessWidget {
-  const _VoteButton({required this.voted, required this.onTap});
+  const _VoteButton({
+    required this.voted,
+    required this.loading,
+    required this.disabled,
+    required this.onTap,
+  });
 
   final bool voted;
+  final bool loading;
+  final bool disabled;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: onTap,
+      onTap: loading || disabled ? null : onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
         curve: Curves.easeOut,
@@ -834,7 +871,9 @@ class _VoteButton extends StatelessWidget {
                   ),
                 ],
         ),
-        child: Row(
+        child: loading
+            ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+            : Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(

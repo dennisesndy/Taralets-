@@ -38,6 +38,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   String _category = 'All';
   final Set<int> _saved = {};
+  final PageController _tripPageController = PageController(viewportFraction: 1);
+  int _tripPage = 0;
+
+  @override
+  void dispose() {
+    _tripPageController.dispose();
+    super.dispose();
+  }
 
   void _showJoinTripOptions() {
     showModalBottomSheet<void>(
@@ -118,10 +126,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         .watch(myTripsProvider)
         .maybeWhen(data: (t) => t, orElse: () => const <Trip>[]);
 
-    // Match the My Trips > Upcoming filter, including its date-based status.
-    final displayTrip = trips
-        .where((trip) => displayTripStatus(trip) == TripStatus.lobby)
-        .firstOrNull;
+    // Show all current and upcoming trips; the date conflict rule prevents
+    // same-day overlaps, while the carousel keeps separate dates accessible.
+    final displayTrips = trips
+        .where((trip) =>
+            displayTripStatus(trip) == TripStatus.lobby ||
+            displayTripStatus(trip) == TripStatus.active)
+        .toList()
+      ..sort((a, b) {
+        final aDate = a.date ?? DateTime(9999);
+        final bDate = b.date ?? DateTime(9999);
+        return aDate.compareTo(bDate);
+      });
 
     final placesAsync = ref.watch(discoverPlacesProvider);
     final allPlaces = placesAsync.valueOrNull ?? const <Place>[];
@@ -309,8 +325,41 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   const SizedBox(height: 20),
 
                   // Dynamic Trip Card (Ipapakita kung may existing trip)
-                  if (displayTrip != null) ...[
-                    _ActiveTripCard(trip: displayTrip),
+                  if (displayTrips.isNotEmpty) ...[
+                    if (displayTrips.length == 1)
+                      _ActiveTripCard(trip: displayTrips.single)
+                    else
+                      Column(
+                        children: [
+                          SizedBox(
+                            height: 224,
+                            child: PageView.builder(
+                              controller: _tripPageController,
+                              itemCount: displayTrips.length,
+                              onPageChanged: (index) => setState(() => _tripPage = index),
+                              itemBuilder: (context, index) =>
+                                  _ActiveTripCard(trip: displayTrips[index]),
+                            ),
+                          ),
+                          const SizedBox(height: 9),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              for (var i = 0; i < displayTrips.length; i++)
+                                AnimatedContainer(
+                                  duration: const Duration(milliseconds: 180),
+                                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                                  width: i == _tripPage ? 18 : 6,
+                                  height: 6,
+                                  decoration: BoxDecoration(
+                                    color: i == _tripPage ? AppColors.orange : AppColors.border,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
                     const SizedBox(height: 24),
                   ] else ...[
                     const _EmptyTripCard(),

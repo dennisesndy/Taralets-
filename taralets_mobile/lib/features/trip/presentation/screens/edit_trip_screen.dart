@@ -8,6 +8,7 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_text.dart';
 import '../../../../core/router/app_routes.dart';
 import '../../../../core/utils/formatters.dart';
+import '../../../../core/utils/time_utils.dart';
 import '../../../../core/utils/geo_boundary.dart';
 import '../../../../repositories/repository_providers.dart';
 import '../../../../repositories/trip_repository.dart';
@@ -124,7 +125,7 @@ class _EditTripScreenState extends ConsumerState<EditTripScreen> {
   }
 
   Future<void> _pickDate() async {
-    final now = DateTime.now();
+    final now = manilaWallNow();
     final today = DateTime(now.year, now.month, now.day);
     final d = await showDatePicker(
       context: context,
@@ -154,6 +155,18 @@ class _EditTripScreenState extends ConsumerState<EditTripScreen> {
 
   Future<void> _save() async {
     if (_saving || _outOfBoundary) return;
+    final now = manilaWallNow();
+    final date = _date ?? now;
+    final scheduled = DateTime(date.year, date.month, date.day,
+        _meetupTime.hour, _meetupTime.minute);
+    if (!scheduled.isAfter(now)) {
+      await showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+        title: const Text('Choose a future meetup time'),
+        content: const Text('The meetup time must be later than the current time.'),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+      ));
+      return;
+    }
     final base = widget.trip;
     final preset = _options.where((p) => p.name == _selected).firstOrNull;
     final placeName = _customPin || preset == null ? _selected : preset.name;
@@ -190,6 +203,15 @@ class _EditTripScreenState extends ConsumerState<EditTripScreen> {
           _saving = false;
           _serverError = e;
         });
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            icon: const Icon(Icons.event_busy_outlined, color: Colors.red),
+            title: const Text('Date unavailable'),
+            content: Text(e.message),
+            actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Choose another date'))],
+          ),
+        );
       }
     }
   }

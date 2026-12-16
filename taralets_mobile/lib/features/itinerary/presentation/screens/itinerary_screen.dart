@@ -325,6 +325,7 @@ class _ItineraryScreenState extends ConsumerState<ItineraryScreen> {
     context.push(
       AppRoutes.commutePlanner,
       extra: {
+        'tripId': _tripId,
         'meetup': stop.name,
         'latitude': stop.latitude ?? 14.5896,
         'longitude': stop.longitude ?? 120.9753,
@@ -1695,10 +1696,6 @@ class _ItineraryNearbyMap extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final route = stops.map((stop) => stop.point).toList();
-    final routesByDay = <int, List<LatLng>>{};
-    for (final stop in stops) {
-      routesByDay.putIfAbsent(stop.stop.dayNumber, () => []).add(stop.point);
-    }
     final groupedStops = <List<int>>[];
     for (var i = 0; i < stops.length; i++) {
       final group = groupedStops
@@ -1741,16 +1738,14 @@ class _ItineraryNearbyMap extends StatelessWidget {
                   urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                   userAgentPackageName: 'com.taralets.app',
                 ),
-                if (routesByDay.values.any((points) => points.length > 1))
+                if (route.length > 1)
                   PolylineLayer(
                     polylines: [
-                      for (final points in routesByDay.values)
-                        if (points.length > 1)
-                          Polyline(
-                            points: points,
-                            color: AppColors.primary.withValues(alpha: 0.78),
-                            strokeWidth: 4,
-                          ),
+                      Polyline(
+                        points: route,
+                        color: AppColors.primary.withValues(alpha: 0.78),
+                        strokeWidth: 4,
+                      ),
                     ],
                   ),
                 MarkerLayer(

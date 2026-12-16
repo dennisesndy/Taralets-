@@ -10,6 +10,8 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_text.dart';
 import '../../../../shared/widgets/back_button_tile.dart';
 import '../../../../core/utils/geo_boundary.dart';
+import '../../../../repositories/repository_providers.dart';
+import '../../../../shared/widgets/taralets_button.dart';
 import '../../data/commute_models.dart';
 import '../../data/commute_repository.dart';
 import '../../data/routing_repository.dart';
@@ -60,7 +62,18 @@ class _CommutePlannerScreenState extends ConsumerState<CommutePlannerScreen> {
 
   Future<void> _restoreAndLoad() async {
     final tripId = widget.initialTrip?['tripId']?.toString();
-    var restored = false;
+    if (tripId != null && tripId.isNotEmpty) {
+      try {
+        final trip = await ref.read(tripRepositoryProvider).getTrip(tripId);
+        if (mounted) setState(() {
+          _destination = CommutePlace(
+            name: trip.meetupFull.isNotEmpty ? trip.meetupFull : trip.meetup,
+            point: LatLng(trip.latitude, trip.longitude),
+          );
+          _target = _parseTime(trip.arrivalTarget) ?? _target;
+        });
+      } catch (_) {}
+    }
     if (tripId != null && tripId.isNotEmpty) {
       try {
         final plan = await ref
@@ -68,16 +81,9 @@ class _CommutePlannerScreenState extends ConsumerState<CommutePlannerScreen> {
             .getMyPlan(tripId)
             .timeout(const Duration(seconds: 5));
         if (plan != null && mounted) {
-          restored = true;
           setState(() {
             _saved = plan['routeId'] != null;
-            if (plan['origin'] is Map)
-              _origin = CommutePlace.fromJson(
-                Map<String, dynamic>.from(plan['origin'] as Map),
-              );
             _savedRouteId = plan['routeId']?.toString();
-            final target = plan['target']?.toString();
-            if (target != null) _target = _parseTime(target) ?? _target;
             final passenger = plan['passenger']?.toString();
             for (final type in PassengerType.values) {
               if (type.name == passenger) _passenger = type;
@@ -88,7 +94,7 @@ class _CommutePlannerScreenState extends ConsumerState<CommutePlannerScreen> {
         // Keep mock planning available while offline or before migration rollout.
       }
     }
-    if (!restored && mounted) {
+    if (mounted) {
       try {
         final point = await ref
             .read(routingRepositoryProvider)
@@ -211,20 +217,6 @@ class _CommutePlannerScreenState extends ConsumerState<CommutePlannerScreen> {
       messenger.showSnackBar(
         const SnackBar(content: Text('Could not access your location.')),
       );
-    }
-  }
-
-  Future<void> _pickTarget() async {
-    final chosen = await showTimePicker(
-      context: context,
-      initialTime: _target,
-      helpText: 'Target arrival time',
-    );
-    if (chosen != null && mounted) {
-      setState(() {
-        _target = chosen;
-        _saved = false;
-      });
     }
   }
 
@@ -547,21 +539,13 @@ class _CommutePlannerScreenState extends ConsumerState<CommutePlannerScreen> {
                   padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
                   child: Column(
                     children: [
-                      OutlinedButton.icon(
+                      TaraletsButton.ghost(
+                        label: _saved ? 'Commute option saved' : 'Save this commute option',
                         onPressed: _saveOption,
-                        icon: Icon(
-                          _saved
-                              ? Icons.bookmark_added
-                              : Icons.bookmark_add_outlined,
-                        ),
-                        label: Text(
-                          _saved
-                              ? 'Commute option saved'
-                              : 'Save this commute option',
-                        ),
                       ),
                       const SizedBox(height: 8),
-                      FilledButton.icon(
+                      TaraletsButton.orange(
+                        label: 'Continue to group travel',
                         onPressed: () => context.push(
                           '/group-commute-planner',
                           extra: {
@@ -582,8 +566,6 @@ class _CommutePlannerScreenState extends ConsumerState<CommutePlannerScreen> {
                                 ],
                           },
                         ),
-                        icon: const Icon(Icons.groups_rounded),
-                        label: const Text('Continue to group travel'),
                       ),
                     ],
                   ),
@@ -931,7 +913,6 @@ class _CommutePlannerScreenState extends ConsumerState<CommutePlannerScreen> {
                   style: AppText.ui(13, FontWeight.w800, color: AppColors.navy),
                 ),
               ),
-              TextButton(onPressed: _pickTarget, child: const Text('Change')),
             ],
           ),
           const Divider(height: 8),

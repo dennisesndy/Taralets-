@@ -701,7 +701,21 @@ class _JoinedStepState extends ConsumerState<_JoinedStep> {
       if (status['status']?.toString() == 'accepted' && mounted) {
         _membershipTimer?.cancel();
         ref.invalidate(myTripsProvider);
-        context.go(AppRoutes.trips);
+        await showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (ctx) => AlertDialog(
+            icon: const Icon(Icons.check_circle_outline, color: Colors.green, size: 40),
+            title: const Text('You joined the trip!'),
+            content: Text('You are now a member of ${widget.trip.title}. Set your trip preferences next.'),
+            actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Continue'))],
+          ),
+        );
+        if (!mounted) return;
+        context.go(AppRoutes.tripPreferences, extra: {
+          'tripId': widget.trip.id,
+          'returnRoute': AppRoutes.trips,
+        });
       }
     } catch (_) {
       // Retry on the next tick while approval is pending.

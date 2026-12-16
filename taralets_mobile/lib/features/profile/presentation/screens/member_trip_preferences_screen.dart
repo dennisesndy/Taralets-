@@ -14,7 +14,6 @@ import '../../../../shared/widgets/auth_logo.dart';
 import '../../../../shared/widgets/fade_slide_in.dart';
 import '../../../../shared/widgets/taralets_button.dart';
 import '../../../../shared/widgets/taralets_text_field.dart'; // FIX: Idinagdag ang Custom TextField
-import '../../providers/preferences_provider.dart';
 import '../../data/profile_preferences_repository.dart';
 import '../../../../repositories/repository_providers.dart';
 import '../../../../repositories/trip_repository.dart';
@@ -115,6 +114,42 @@ class _MemberTripPreferenceScreenState
     super.dispose();
   }
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadTripPreferences());
+  }
+
+  Future<void> _loadTripPreferences() async {
+    if (widget.tripId == null) return;
+    try {
+      final preferences = await ref
+          .read(profilePreferencesRepoProvider)
+          .getTripPreferences(widget.tripId!);
+      if (!mounted) return;
+      final budget = (preferences['max_budget'] as num?)?.toDouble();
+      setState(() {
+        _selectedActivities
+          ..clear()
+          ..addAll(List<String>.from(preferences['activity_tags'] ?? const []));
+        _selectedDietary
+          ..clear()
+          ..addAll(List<String>.from(preferences['dietary_preferences'] ?? const []));
+        _selectedAccessibility
+          ..clear()
+          ..addAll(List<String>.from(preferences['accessibility_preferences'] ?? const []));
+        if (budget != null) {
+          _budgetRange = tripBudgetRanges.firstWhere(
+            (range) => range.maxBudget == budget,
+            orElse: () => tripBudgetRanges[2],
+          );
+        }
+      });
+    } catch (_) {
+      // A member with no trip preferences starts with the existing blank form.
+    }
+  }
+
   Future<void> _savePreferences() async {
     if (_selectedActivities.length < 2) {
       setState(() => _tagError = true);
@@ -129,7 +164,7 @@ class _MemberTripPreferenceScreenState
         );
       }
       _shake.forward(from: 0);
-      _toast('Please select at least 2 activity tags');
+      await _toast('Please select at least 2 activity tags');
       return;
     }
 
@@ -141,7 +176,7 @@ class _MemberTripPreferenceScreenState
           : _selectedDietary;
 
       if (widget.tripId == null) {
-        _toast('Trip information is missing');
+        await _toast('Trip information is missing');
         return;
       }
 
@@ -158,27 +193,19 @@ class _MemberTripPreferenceScreenState
             accessibilityPreferences: _selectedAccessibility,
           );
 
-      ref
-          .read(userPreferencesProvider.notifier)
-          .setPreferences(
-            activityTags: _selectedActivities,
-            dietary: dietaryToSave,
-          );
-
       final trip = await ref
           .read(tripRepositoryProvider)
           .getTrip(widget.tripId!);
 
       // ITO ANG PAPALIT DOON SA LUMANG if (mounted) BLOCK:
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Preferences saved!',
-              style: TextStyle(color: Colors.white),
-            ),
-            backgroundColor: Colors.green,
-            behavior: SnackBarBehavior.floating,
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            icon: const Icon(Icons.check_circle_outline, color: Colors.green),
+            title: const Text('Preferences saved'),
+            content: const Text('Your preferences for this trip have been updated.'),
+            actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Continue'))],
           ),
         );
 
@@ -186,7 +213,7 @@ class _MemberTripPreferenceScreenState
         context.pushReplacement(AppRoutes.tripLobby, extra: trip);
       }
     } on DioException catch (e) {
-      _toast(_errorText(e, 'Failed to save preferences'));
+      await _toast(_errorText(e, 'Failed to save preferences'));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -207,19 +234,18 @@ class _MemberTripPreferenceScreenState
     return fallback;
   }
 
-  void _toast(String message, {bool isError = true}) {
+  Future<void> _toast(String message, {bool isError = true}) async {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message, style: const TextStyle(color: Colors.white)),
-          backgroundColor: isError
-              ? Colors.red.shade600
-              : Colors.green.shade600,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: Icon(isError ? Icons.error_outline : Icons.check_circle_outline,
+            color: isError ? Colors.red.shade600 : Colors.green.shade600),
+        title: Text(isError ? 'Please check this' : 'Completed'),
+        content: Text(message),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+      ),
+    );
   }
 
   void _toggleActivity(String tag) {

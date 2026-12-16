@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import Column, Float, ForeignKey, String, Integer
+from sqlalchemy import Boolean, Column, Float, ForeignKey, String, Integer
 from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.orm import relationship
 
@@ -28,6 +28,7 @@ class TripMemberPreference(Base):
         nullable=False,
         default=list,
     )
+    is_submitted = Column(Boolean, nullable=False, default=False, server_default="false")
 
     trip_member = relationship(
         "TripMember",

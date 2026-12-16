@@ -462,6 +462,18 @@ class _TripLobbyScreenState extends ConsumerState<TripLobbyScreen> {
                       onTap: () =>
                           context.push(AppRoutes.groupPrefs, extra: _trip),
                     ),
+                    const SizedBox(height: 8),
+                    TaraletsButton.ghost(
+                      label: 'Edit Your Trip Preferences',
+                      onPressed: () => context.push(
+                        AppRoutes.tripPreferences,
+                        extra: {
+                          'tripId': _trip.id,
+                          'returnRoute': AppRoutes.tripLobby,
+                          'returnExtra': _trip,
+                        },
+                      ),
+                    ),
                     const SizedBox(height: 24),
 
                     if (_errorTitle != null) ...[

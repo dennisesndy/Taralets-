@@ -32,10 +32,10 @@ class TaraletsButton extends StatelessWidget {
     required this.label,
     required this.onPressed,
     this.full = true,
+    this.isLoading = false,
   }) : _kind = _Kind.ghost,
        icon = null,
-       small = false,
-       isLoading = false;
+       small = false;
 
   final String label;
   final VoidCallback? onPressed;
@@ -81,38 +81,81 @@ class TaraletsButton extends StatelessWidget {
       vertical: isGhost ? 14 : (small ? 11 : 15),
     );
 
-    final content = isLoading
-        ? SizedBox(
-            height: 20,
-            width: 20,
-            child: CircularProgressIndicator(strokeWidth: 2.5, color: fg),
-          )
-        : Row(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (icon != null) ...[icon!, const SizedBox(width: 8)],
-              Flexible(
-                child: Text(
-                  label,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppText.ui(fontSize, weight, color: fg),
+    final button = _AsyncActionButton(
+      externallyLoading: isLoading,
+      onPressed: onPressed,
+      builder: (loading) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        child: Container(
+          decoration: decoration,
+          padding: padding,
+          alignment: Alignment.center,
+          child: loading
+              ? SizedBox(
+                  height: 20,
+                  width: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2.5, color: fg),
+                )
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (icon != null) ...[icon!, const SizedBox(width: 8)],
+                    Flexible(
+                      child: Text(
+                        label,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.ui(fontSize, weight, color: fg),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
-          );
-
-    final button = GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: isLoading ? null : onPressed,
-      child: Container(
-        decoration: decoration,
-        padding: padding,
-        alignment: Alignment.center,
-        child: content,
+        ),
       ),
     );
 
     return full ? SizedBox(width: double.infinity, child: button) : button;
+  }
+}
+
+class _AsyncActionButton extends StatefulWidget {
+  const _AsyncActionButton({
+    required this.externallyLoading,
+    required this.onPressed,
+    required this.builder,
+  });
+
+  final bool externallyLoading;
+  final VoidCallback? onPressed;
+  final Widget Function(bool loading) builder;
+
+  @override
+  State<_AsyncActionButton> createState() => _AsyncActionButtonState();
+}
+
+class _AsyncActionButtonState extends State<_AsyncActionButton> {
+  bool _running = false;
+
+  Future<void> _invoke() async {
+    if (_running || widget.externallyLoading || widget.onPressed == null) return;
+    final dynamic callback = widget.onPressed;
+    final dynamic result = Function.apply(callback, const []);
+    if (result is! Future) return;
+    setState(() => _running = true);
+    try {
+      await result;
+    } finally {
+      if (mounted) setState(() => _running = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final loading = _running || widget.externallyLoading;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: loading ? null : _invoke,
+      child: widget.builder(loading),
+    );
   }
 }

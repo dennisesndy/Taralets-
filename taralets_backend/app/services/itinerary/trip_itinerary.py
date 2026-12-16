@@ -401,6 +401,15 @@ def _balance_route_by_day(
         else:
             daily_items[index] = sorted(day, key=route_items.index)
 
+    # Keep the meetup-nearest location as the first itinerary stop even when
+    # meal balancing would otherwise move that first selected location.
+    first_item = route_items[0]
+    for day in daily_items:
+        if first_item in day:
+            day.remove(first_item)
+            break
+    daily_items[0].insert(0, first_item)
+
     return daily_items
 
 
@@ -440,8 +449,9 @@ def _travel_estimate(distance_km: float) -> tuple[int, int]:
     if distance_km <= 0.05:
         return 0, 0
 
-    # V1 estimate: 18 km/h city travel and a simple distance-based fare.
-    minutes = max(5, int(round((distance_km / 18.0) * 60)))
+    # Road distance is not available in every POI record; keep the existing
+    # distance estimate conservative and include a small city traffic buffer.
+    minutes = max(5, int(round((distance_km / 15.0) * 60)) + 5)
     cost = max(0, int(round(distance_km * 15.0)))
     return minutes, cost
 

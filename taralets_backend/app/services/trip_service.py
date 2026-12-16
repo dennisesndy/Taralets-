@@ -94,7 +94,11 @@ def build_group_profiles(trip: Trip) -> list[dict]:
 
     for member in members:
         preference = getattr(member, "preferences", None)
-        has_preferences = preference is not None
+        has_preferences = preference is not None and bool(
+            getattr(preference, "is_submitted", True)
+        )
+        if not has_preferences:
+            preference = None
 
         activity_tags = _clean_tags(
             getattr(preference, "activity_tags", None)

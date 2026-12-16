@@ -1,6 +1,7 @@
 import random
 import math
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -13,7 +14,6 @@ from app.core.database import get_db
 from app.models.poi import Place
 from app.models.trip import Trip, TripMember
 from app.models.trip_member_preference import TripMemberPreference
-from app.models.preference_profile import PreferenceProfile
 from app.models.user import User
 from app.models.user_friend import UserFriend
 from app.models.trip_join_request import TripJoinRequest
@@ -241,24 +241,53 @@ async def _is_trip_member(db: AsyncSession, trip_id: str, user_id) -> bool:
     ) is not None
 
 
-async def _seed_member_preferences(db: AsyncSession, member: TripMember, user: User):
-    profile = await db.scalar(
-        select(PreferenceProfile).where(PreferenceProfile.email == user.email)
-    )
-    if profile is None:
+def _validate_trip_schedule(date_value: datetime | None, time_value: str | None) -> None:
+    if date_value is None or not time_value:
         return
-    db.add(
-        TripMemberPreference(
-            trip_member_id=member.id,
-            activity_tags=list(profile.activity_tags or []),
-            dietary_preferences=list(profile.dietary_preferences or ["None"]),
-            max_budget=float(profile.max_budget or 2500),
-            desired_places_per_day=None,
-            accessibility_preferences=list(
-                profile.accessibility_preferences or []
-            ),
-        )
+    try:
+        clock = datetime.strptime(time_value.strip(), "%I:%M %p").time()
+    except ValueError:
+        try:
+            clock = datetime.strptime(time_value.strip(), "%H:%M").time()
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="Enter a valid meetup time") from exc
+    local_zone = ZoneInfo("Asia/Manila")
+    trip_day = (
+        date_value.astimezone(local_zone).date()
+        if date_value.tzinfo is not None
+        else date_value.date()
     )
+    scheduled = datetime.combine(trip_day, clock, tzinfo=local_zone)
+    if scheduled <= datetime.now(local_zone):
+        raise HTTPException(status_code=422, detail="Trip meetup time must be later than now")
+
+
+async def _ensure_no_trip_on_date(
+    db: AsyncSession, user_id, date_value: datetime | None, *, exclude_trip_id: str | None = None
+) -> None:
+    if date_value is None:
+        return
+    local_zone = ZoneInfo("Asia/Manila")
+    local_date = date_value.astimezone(local_zone).date() if date_value.tzinfo else date_value.date()
+    if local_date < datetime.now(local_zone).date():
+        return
+    day_start = datetime.combine(local_date, datetime.min.time())
+    day_end = day_start + timedelta(days=1)
+    member_trip_ids = select(TripMember.trip_id).where(TripMember.user_id == user_id)
+    conflict = await db.scalar(
+        select(Trip.id).where(
+            Trip.date >= day_start,
+            Trip.date < day_end,
+            Trip.status.notin_(("completed", "cancelled")),
+            or_(Trip.leader_id == user_id, Trip.id.in_(member_trip_ids)),
+            Trip.id != (exclude_trip_id or ""),
+        ).limit(1)
+    )
+    if conflict is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="You already have a trip scheduled for this date. Choose another date and try again.",
+        )
 
 
 def _distance_km(lat_a: float, lng_a: float, lat_b: float, lng_b: float) -> float:
@@ -682,6 +711,8 @@ async def _serialize_trip(db: AsyncSession, trip: Trip) -> dict:
         display_name = user.full_name or email_prefix
 
         preference = preferences_by_member_id.get(member.id)
+        if preference is not None and not preference.is_submitted:
+            preference = None
 
         preferences = []
 
@@ -1027,9 +1058,6 @@ async def resolve_trip_join_request(
             )
             db.add(member)
             await db.flush()
-            requester = await db.get(User, request.requester_id)
-            if requester is not None:
-                await _seed_member_preferences(db, member, requester)
 
     db.add(Notification(
         user_id=request.requester_id,
@@ -1123,6 +1151,7 @@ async def save_member_preferences(
         existing.max_budget = payload.max_budget
         existing.desired_places_per_day = payload.desired_places_per_day
         existing.accessibility_preferences = payload.accessibility_preferences
+        existing.is_submitted = True
     else:
         new_preferences = TripMemberPreference(
             trip_member_id=member.id,
@@ -1131,6 +1160,7 @@ async def save_member_preferences(
             max_budget=payload.max_budget,
             desired_places_per_day=payload.desired_places_per_day,
             accessibility_preferences=payload.accessibility_preferences,
+            is_submitted=True,
         )
         db.add(new_preferences)
 
@@ -1140,12 +1170,34 @@ async def save_member_preferences(
         "message": "Trip preferences successfully saved",
     }
 
+@router.get("/{trip_id}/member-preferences")
+async def get_member_preferences(
+    trip_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    member = await _trip_member_for_user(db, trip_id, current_user.id)
+    preference = await db.scalar(select(TripMemberPreference).where(
+        TripMemberPreference.trip_member_id == member.id
+    ))
+    if preference is not None and not preference.is_submitted:
+        preference = None
+    return {
+        "activity_tags": preference.activity_tags or [] if preference else [],
+        "dietary_preferences": preference.dietary_preferences or [] if preference else [],
+        "max_budget": float(preference.max_budget) if preference and preference.max_budget is not None else None,
+        "desired_places_per_day": preference.desired_places_per_day if preference else None,
+        "accessibility_preferences": preference.accessibility_preferences or [] if preference else [],
+    }
+
 @router.post("")
 async def create_trip(
     payload: CreateTripRequest,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    _validate_trip_schedule(payload.date, payload.meetup_time)
+    await _ensure_no_trip_on_date(db, current_user.id, payload.date)
     source_itinerary = None
     source_trip = None
     if payload.source_itinerary_id:
@@ -1321,7 +1373,12 @@ async def update_trip(
             detail="Only the leader can edit this trip",
         )
 
-    for key, value in payload.dict(exclude_unset=True).items():
+    updates = payload.dict(exclude_unset=True)
+    _validate_trip_schedule(updates.get("date", trip.date), updates.get("arrival_target", trip.arrival_target))
+    await _ensure_no_trip_on_date(
+        db, current_user.id, updates.get("date", trip.date), exclude_trip_id=trip.id
+    )
+    for key, value in updates.items():
         setattr(trip, key, value)
 
     await db.commit()
@@ -1439,7 +1496,6 @@ async def invite_member(
     )
     db.add(new_member)
     await db.flush()
-    await _seed_member_preferences(db, new_member, user_to_invite)
     await db.commit()
 
     return await _serialize_trip(db, trip)
@@ -1650,94 +1706,6 @@ async def update_group_preferences(
         "budget": payload.budget,
         "desired_places_per_day": payload.desired_places_per_day,
     }
-
-    activity_options = {
-        "Accommodations",
-        "Cafes",
-        "Desserts / Bakeries",
-        "Restaurant / Eatery",
-        "Museums",
-        "Church / Religious Site",
-        "Parks / Plazas",
-        "Historical / Tourist Site",
-        "Shopping / Retail",
-        "Health / Wellness",
-        "Entertainment / Leisure",
-        "Nightlife / Bars",
-        "Government / Services",
-        "Others",
-    }
-
-    dietary_options = {
-        "None",
-        "Halal",
-        "Vegan",
-        "Budget-Friendly",
-    }
-
-    accessibility_options = {
-        "Good for children",
-        "Pet friendly",
-        "Wheelchair accessible",
-    }
-
-    activity_tags = [
-        tag for tag in payload.categories
-        if tag in activity_options
-    ]
-
-    dietary_preferences = [
-        tag for tag in payload.categories
-        if tag in dietary_options
-    ]
-
-    accessibility_preferences = [
-        tag for tag in payload.categories
-        if tag in accessibility_options
-    ]
-
-    if not dietary_preferences:
-        dietary_preferences = ["None"]
-
-    budget_text = (
-        str(payload.budget)
-        .replace("₱", "")
-        .replace(",", "")
-        .strip()
-    )
-
-    try:
-        max_budget = float(budget_text)
-    except (ValueError, TypeError):
-        max_budget = 2500.0
-
-    desired_places_per_day = payload.desired_places_per_day
-
-    existing_preferences = await db.scalar(
-        select(TripMemberPreference).where(
-            TripMemberPreference.trip_member_id == member.id
-        )
-    )
-
-    if existing_preferences:
-        existing_preferences.activity_tags = activity_tags
-        existing_preferences.dietary_preferences = dietary_preferences
-        existing_preferences.max_budget = max_budget
-        existing_preferences.desired_places_per_day = desired_places_per_day
-        existing_preferences.accessibility_preferences = (
-            accessibility_preferences
-        )
-    else:
-        leader_preferences = TripMemberPreference(
-            trip_member_id=member.id,
-            activity_tags=activity_tags,
-            dietary_preferences=dietary_preferences,
-            max_budget=max_budget,
-            desired_places_per_day=desired_places_per_day,
-            accessibility_preferences=accessibility_preferences,
-        )
-        db.add(leader_preferences)
-
     await db.commit()
 
     return trip.group_preferences
@@ -1804,7 +1772,10 @@ async def get_itinerary_selections(
         select(TripPlaceVote, TripMember, User)
         .join(TripMember, TripPlaceVote.trip_member_id == TripMember.id)
         .join(User, TripMember.user_id == User.id)
-        .where(TripPlaceVote.selection_id.in_(selection_ids))
+        .where(
+            TripPlaceVote.selection_id.in_(selection_ids),
+            TripMember.trip_id == trip_id,
+        )
     )).all() if selection_ids else []
     votes_by_selection = {}
     voted_members = set()

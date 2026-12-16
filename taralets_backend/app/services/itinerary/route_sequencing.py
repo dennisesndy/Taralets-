@@ -138,6 +138,13 @@ def generate_group_acs_itinerary(
         route = []
 
         if start_location:
+            # The meetup location is the fixed reference for the first stop.
+            route.append(min(ids, key=lambda place_id: _distance_km(
+                start_location, place_by_id[place_id]
+            )))
+            remaining.remove(route[0])
+
+        if start_location:
             current = {
                 "lat": start_location.get("lat"),
                 "lng": start_location.get("lng"),

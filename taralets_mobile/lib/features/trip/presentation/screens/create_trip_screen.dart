@@ -8,6 +8,7 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/router/app_routes.dart';
 import '../../../../core/constants/app_text.dart';
 import '../../../../core/utils/formatters.dart';
+import '../../../../core/utils/time_utils.dart';
 import '../../../../core/utils/activity_category_helper.dart';
 import '../../../../repositories/repository_providers.dart';
 import '../../../../repositories/trip_repository.dart';
@@ -208,6 +209,21 @@ class _CreateTripScreenState extends ConsumerState<CreateTripScreen> {
     // FIX: Guard against double-tapping which causes duplicated trips and mismatched codes!
     if (_submitting) return;
 
+    if (_step == 1) {
+      final now = manilaWallNow();
+      final date = _date ?? now;
+      final scheduled = DateTime(date.year, date.month, date.day,
+          _meetupTime.hour, _meetupTime.minute);
+      if (!scheduled.isAfter(now)) {
+        await showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+          title: const Text('Choose a future meetup time'),
+          content: const Text('The meetup time must be later than the current time.'),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+        ));
+        return;
+      }
+    }
+
     // The member-preferences endpoint requires at least 2 activity tags.
     // Validate here so Review Trip never submits an invalid payload.
     if (_step == 3 && _cats.length < 2) {
@@ -229,7 +245,7 @@ class _CreateTripScreenState extends ConsumerState<CreateTripScreen> {
               ? 'New Taralets Trip'
               : _name.text.trim(),
           description: _desc.text.trim(),
-          date: _date ?? DateTime.now(),
+          date: _date ?? manilaWallNow(),
           durationDays: _durationDays,
           meetupTime: _meetupTime,
           wrapUpTime: _wrapTime,
@@ -252,11 +268,16 @@ class _CreateTripScreenState extends ConsumerState<CreateTripScreen> {
         _startPollingMembers();
       } catch (e) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                "Couldn't initialize room code. Try again. Error: $e",
-              ),
+          final message = e is TripException
+              ? e.message
+              : "Couldn't create the trip. Please check the details and try again.";
+          await showDialog<void>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              icon: const Icon(Icons.event_busy_outlined, color: Colors.red),
+              title: const Text('Date unavailable'),
+              content: Text(message),
+              actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Choose another date'))],
             ),
           );
         }
@@ -334,7 +355,7 @@ class _CreateTripScreenState extends ConsumerState<CreateTripScreen> {
   }
 
   Future<void> _pickDate() async {
-    final now = DateTime.now();
+    final now = manilaWallNow();
     final today = DateTime(now.year, now.month, now.day);
     final d = await showDatePicker(
       context: context,

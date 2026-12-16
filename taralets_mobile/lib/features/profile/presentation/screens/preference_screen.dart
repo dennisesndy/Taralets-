@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_text.dart';
 import '../../../../core/router/app_routes.dart';
+import '../../../../core/utils/activity_category_helper.dart';
 import '../../../../core/services/secure_storage_service.dart';
 import '../../../../shared/widgets/auth_backdrop.dart';
 import '../../../../shared/widgets/auth_logo.dart';
@@ -133,7 +134,8 @@ class _PreferenceScreenState extends ConsumerState<PreferenceScreen>
       if (preferences != null) {
         final activities = List<String>.from(
           preferences['activity_tags'] ?? [],
-        );
+        ).map((tag) => matchActivityCategoryOption(tag, _activityOptions))
+            .whereType<String>().toSet().toList();
 
         final dietary = List<String>.from(
           preferences['dietary_preferences'] ?? [],
@@ -338,20 +340,18 @@ class _PreferenceScreenState extends ConsumerState<PreferenceScreen>
     return fallback;
   }
 
-  void _toast(String message, {bool isError = true}) {
+  Future<void> _toast(String message, {bool isError = true}) async {
     if (!mounted) return;
-
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message, style: const TextStyle(color: Colors.white)),
-          backgroundColor: isError
-              ? Colors.red.shade600
-              : Colors.green.shade600,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: Icon(isError ? Icons.error_outline : Icons.check_circle_outline,
+            color: isError ? Colors.red.shade600 : Colors.green.shade600),
+        title: Text(isError ? 'Preferences need attention' : 'Preferences saved'),
+        content: Text(message),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+      ),
+    );
   }
 
   void _toggleActivity(String tag) {
